@@ -2,25 +2,28 @@
 
 const grammar = (() => {
 	const date    = /(?<date>\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?)/.source;
+	const open    = /open/.source;
+	const close   = /close/.source;
+	const balance = /balance/.source;
 	const info    = /(?<info>"[^\"]+")/.source;
 	const account = /(?<account>\w+(?::\w+)*)/.source;
-	const value   = /(?<amount>-?\d+(?:\.\d+)?)\s+(?<currency>[\w\$\£\€\.]+)/.source;
+	const value   = /(?<amount>(?:\+|-)?\d+(?:\.\d+)?)\s+(?<currency>[\w\$\£\€\.]+)/.source;
+	const tags    = /(?<tags>#\w+(?:\s+#\w+)*)/.source;
 	const space   = /\s+/.source;
+	const endline = /\s*(?:;.*)?$/.source;
 
 	return {
-		open:   new RegExp(`^${date}${space}open${space}${account}`),
-		close:  new RegExp(`^${date}${space}close${space}${account}`),
-		record: new RegExp(`^${date}${space}${info}`),
-		entry:  new RegExp(`^${account}(?:${space}${value})?`)
+		open:    new RegExp(`^${date}${space}${open}${space}${account}${endline}`),
+		close:   new RegExp(`^${date}${space}${close}${space}${account}${endline}`),
+		balance: new RegExp(`^${date}${space}${balance}${space}${account}${space}${value}${endline}`),
+		record:  new RegExp(`^${date}${space}${info}(?:${space}${tags})?${endline}`),
+		entry:   new RegExp(`^${account}(?:${space}${value})?${endline}`)
 	};
 })();
 
 function parse (input) {
-
 	const statements = [];
-
 	const lines = input.split('\n');
-	let transaction = null;
 	for (let i = 0; i < lines.length; i++) {
 		try {
 			var line = lines[i].trim();
@@ -45,11 +48,22 @@ function parse (input) {
 					line: i
 				};
 			}
+			else if (r = grammar.balance.exec(line)) {
+				s = {
+					type: "balance",
+					date: new Date(r.groups.date),
+					account: r.groups.account,
+					amount: r.groups.amount,
+					currency: r.groups.currency,
+					line: i
+				};
+			}
 			else if (r = grammar.record.exec(line)) {
 				s = {
 					type: "record",
 					date: new Date(r.groups.date),
 					info: r.groups.info,
+					tags: r.groups.tags,
 					entries: [],
 					line: i
 				};
@@ -58,7 +72,6 @@ function parse (input) {
 				if (!s || s.type != "record")
 					throw "entry for no record";
 				s.entries.push({
-					type: "entry",
 					account:  r.groups.account,
 					amount:   r.groups.amount,
 					currency: r.groups.currency
@@ -73,8 +86,46 @@ function parse (input) {
 			throw `Parsing error at line ${i}: ${line}. ${e}`;
 		}
 	}
+	return statements.sort((a, b) => a.date - b.date);
+}
 
-	return statements;
+function analyze(statements) {
+
+	const accounts = {};
+
+	for (let i = 0; i < statements.length; i++) {
+		const s = statements[i];
+		
+		switch (s.type) {
+		case "open": {
+			let cur = accounts;
+			let pre;
+			for (const a of s.account.split(':')) {
+				pre = cur[a];
+				cur = cur[a] = cur[a] ?? {};
+			}
+			if (pre)
+				throw `${s.line}: ${s.account} account already open`;
+			break;
+		}
+		case "close": {
+			let cur = accounts;
+			let pre;
+			for (var a of s.account.split(':')) {
+				pre = cur;
+				cur = cur[a];
+				if (!cur)
+					throw `${s.line}: closing invalid account`;
+			}
+			delete pre[a];
+		}
+		case "record": {
+
+		}
+		}
+	}
+	console.log(accounts)
+
 }
 
 
@@ -93,5 +144,6 @@ const input = `
     Expenses:Supplies 25 EUR
 `;
 
-const r = parse(input);
+var r = parse(input);
 r.forEach(x => console.log(x));
+r = analyze(r);
