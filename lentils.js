@@ -98,26 +98,18 @@ function analyze(statements) {
 		
 		switch (s.type) {
 		case "open": {
-			let cur = accounts;
-			let pre;
-			for (const a of s.account.split(':')) {
-				pre = cur[a];
-				cur = cur[a] = cur[a] ?? {};
-			}
-			if (pre)
+			if (accounts[s.account])
 				throw `${s.line}: ${s.account} account already open`;
+			accounts[s.account] = {};
 			break;
 		}
 		case "close": {
-			let cur = accounts;
-			let pre;
-			for (var a of s.account.split(':')) {
-				pre = cur;
-				cur = cur[a];
-				if (!cur)
-					throw `${s.line}: closing invalid account`;
-			}
-			delete pre[a];
+			if (!accounts[s.account])
+				throw `${s.line}: ${s.account} closing invalid account`;
+			for (const c in accounts[s.account])
+				if (accounts[s.account][c] != 0)
+					throw `closing not empty account`
+			delete accounts[s.account];
 		}
 		case "record": {
 
