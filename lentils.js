@@ -47,8 +47,8 @@ function parse (input) {
 			else if (r = grammar.balance.exec(line)) {
 				s = {
 					type: "balance",
-					account: r.groups.account,
-					amount: r.groups.amount,
+					account:  r.groups.account,
+					amount:   r.groups.amount,
 					currency: r.groups.currency,
 				};
 			}
@@ -65,7 +65,7 @@ function parse (input) {
 					throw "entry for no record";
 				s.entries.push({
 					account:  r.groups.account,
-					amount:   r.groups.amount,
+					amount:   Number(r.groups.amount),
 					currency: r.groups.currency
 				});
 				continue;
@@ -73,7 +73,7 @@ function parse (input) {
 			else {
 				throw `invalid line`;
 			}
-			s.data = new Date(r.groups.date);
+			s.date = new Date(r.groups.date);
 			s.line = i;
 			statements.push(s);
 		} catch (e) {
@@ -83,7 +83,7 @@ function parse (input) {
 	return statements.sort((a, b) => a.date - b.date);
 }
 
-function analyze(statements) {
+function balance(statements) {
 
 	const accounts = {};
 
@@ -106,7 +106,39 @@ function analyze(statements) {
 			delete accounts[s.account];
 		}
 		case "record": {
+			const amounts = {};
+			let emptyentry;
+			for (let e = 0; e < s.entries.length; e++) {
+				const entry = s.entries[e];
+				if (!accounts[entry.account])
+					throw `account not open: ${entry.account}`;
+				if (entry.currency)
+					amounts[entry.currency] = (amounts[entry.currency] ?? 0) + entry.amount;
+				else {
+					if (emptyentry)
+						throw "too many empty entries: ", s;
+					emptyentry = entry;
+				}
+			}
+			if (emptyentry) {
+				for (const c in amounts) {
+					s.entries.push({
+						account:  emptyentry.account,
+						amount:   -amounts[c],
+						currency: c
+					});
+					amounts[c] = 0;
+				}
+				s.entries.splice(s.entries.indexOf(emptyentry), 1);
+			}
+			for (const c in amounts)
+				if (amounts[c] != 0)
+					throw "doesn't balance to 0";
 
+			for (let e = 0; e < s.entries.length; e++) {
+				const entry = s.entries[e];
+				accounts[entry.account][entry.currency] = (accounts[entry.account][entry.currency] ?? 0) + entry.amount;
+			}
 		}
 		}
 	}
@@ -132,5 +164,7 @@ const input = `
 
 var r = parse(input);
 r.forEach(x => console.log(x));
-var accounts = analyze(r);
+var accounts = balance(r);
+console.log("aaandd");
+r.forEach(x => console.log(x));
 console.log(accounts);
