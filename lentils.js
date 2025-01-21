@@ -35,37 +35,29 @@ function parse (input) {
 			else if (r = grammar.open.exec(line)) {
 				s = {
 					type: "open",
-					date: new Date(r.groups.date),
-					account: r.groups.account,
-					line: i
+					account: r.groups.account
 				};
 			}
 			else if (r = grammar.close.exec(line)) {
 				s = {
 					type: "close",
-					date: new Date(r.groups.date),
 					account: r.groups.account,
-					line: i
 				};
 			}
 			else if (r = grammar.balance.exec(line)) {
 				s = {
 					type: "balance",
-					date: new Date(r.groups.date),
 					account: r.groups.account,
 					amount: r.groups.amount,
 					currency: r.groups.currency,
-					line: i
 				};
 			}
 			else if (r = grammar.record.exec(line)) {
 				s = {
 					type: "record",
-					date: new Date(r.groups.date),
 					info: r.groups.info,
 					tags: r.groups.tags,
 					entries: [],
-					line: i
 				};
 			}
 			else if (r = grammar.entry.exec(line)) {
@@ -81,6 +73,8 @@ function parse (input) {
 			else {
 				throw `invalid line`;
 			}
+			s.data = new Date(r.groups.date);
+			s.line = i;
 			statements.push(s);
 		} catch (e) {
 			throw `Parsing error at line ${i}: ${line}. ${e}`;
@@ -116,8 +110,8 @@ function analyze(statements) {
 		}
 		}
 	}
-	console.log(accounts)
 
+	return accounts;
 }
 
 
@@ -138,4 +132,5 @@ const input = `
 
 var r = parse(input);
 r.forEach(x => console.log(x));
-r = analyze(r);
+var accounts = analyze(r);
+console.log(accounts);
