@@ -131,9 +131,19 @@ function balance(statements) {
 				}
 				s.entries.splice(s.entries.indexOf(emptyentry), 1);
 			}
+			let balanced = true;
 			for (const c in amounts)
 				if (amounts[c] != 0)
+					balanced = false;
+
+			if (!balanced) {
+				if (Object.keys(amounts) == 2) {
+					// TODO: we can infer price here. We can both add it to the future price system,
+					//       and "tag" in order to calculate things like the capital gain
+				}
+				else
 					throw "doesn't balance to 0";
+			}
 
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
@@ -162,9 +172,9 @@ const input = `
     Expenses:Supplies 25 EUR
 `;
 
-var r = parse(input);
+let r = parse(input);
 r.forEach(x => console.log(x));
-var accounts = balance(r);
+let accounts = balance(r);
 console.log("aaandd");
 r.forEach(x => console.log(x));
 console.log(accounts);
