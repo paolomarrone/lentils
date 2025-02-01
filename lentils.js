@@ -24,12 +24,12 @@ const grammar = (() => {
 function parse (input) {
 	const statements = [];
 	const lines = input.split('\n');
+	let s;
 	for (let i = 0; i < lines.length; i++) {
+		let line = lines[i].trim();
+		let r;
 		try {
-			var line = lines[i].trim();
-			var r;
-			var s;
-			if (line == "") {
+			if (line == "" || line[0] == ';') {
 				continue;
 			}
 			else if (r = grammar.open.exec(line)) {
@@ -61,7 +61,7 @@ function parse (input) {
 				};
 			}
 			else if (r = grammar.entry.exec(line)) {
-				if (!s || s.type != "record")
+				if (s?.type != "record")
 					throw "entry for no record";
 				s.entries.push({
 					account:  r.groups.account,
