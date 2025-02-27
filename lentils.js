@@ -156,25 +156,4 @@ function balance(statements) {
 	return accounts;
 }
 
-
-// Example usage
-const input = `
-2000-01-01 open Assets:Cash
-2000-01-01 open Equity:Opening
-2000-01-01 open Expenses:Supplies
-
-2000-01-02 "Example opening balance"
-    Equity:Opening -1000 EUR
-    Assets:Cash 1000 EUR
-
-2000-01-03 "Example supplies"
-    Assets:Cash -25 EUR
-    Expenses:Supplies 25 EUR
-`;
-
-let r = parse(input);
-r.forEach(x => console.log(x));
-let accounts = balance(r);
-console.log("aaandd");
-r.forEach(x => console.log(x));
-console.log(accounts);
+export { parse, balance };
