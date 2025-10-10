@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Finance Flow Diagram (D3.js)</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f4f7fa;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            margin: 2rem;
+            color: #333;
+        }
+        .chart-container {
+            background-color: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+            padding: 1.5rem;
+        }
+        .net-worth-flow {
+            fill: #00bfa5; /* Teal */
+            opacity: 0.7;
+        }
+        .income-flow {
+            stroke: #2ecc71; /* Green */
+            stroke-width: 0; /* Will be set by data */
+            fill: #2ecc71;
+            opacity: 0.8;
+        }
+        .expense-flow {
+            stroke: #e74c3c; /* Red */
+            stroke-width: 0; /* Will be set by data */
+            fill: #e74c3c;
+            opacity: 0.8;
+        }
+        .event-label {
+            font-size: 12px;
+            fill: #555;
+            text-anchor: middle;
+        }
+        .amount-label {
+             font-size: 11px;
+             font-weight: bold;
+             text-anchor: middle;
+        }
+        .income-amount { fill: #27ae60; }
+        .expense-amount { fill: #c0392b; }
+        .axis-text {
+             font-size: 12px;
+             fill: #888;
+        }
+        .tick line {
+            stroke: #e0e0e0;
+            stroke-dasharray: 2,2;
+        }
+        .domain {
+            stroke: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>Personal Finance Flow</h1>
+    <div id="chart-container" class="chart-container"></div>
+
+    <!-- Load the D3.js library -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script>
+        // --- 1. Data and Configuration ---
+        const initialNetWorth = 5000;
+        const financialEvents = [
+            { day: 1, type: 'income', amount: 2500, label: 'Salary' },
+            { day: 5, type: 'expense', amount: 1000, label: 'Rent' },
+            { day: 8, type: 'expense', amount: 150, label: 'Groceries' },
+            { day: 12, type: 'expense', amount: 80, label: 'Internet' },
+            { day: 16, type: 'income', amount: 300, label: 'Freelance' },
+            { day: 21, type: 'expense', amount: 200, label: 'Utilities' },
+            { day: 26, type: 'expense', amount: 400, label: 'Car Payment' },
+            { day: 28, type: 'income', amount: 150, label: 'Side Project' },
+        ];
+
+        // Sort events by day
+        financialEvents.sort((a, b) => a.day - b.day);
+
+        // --- 2. Pre-process Data ---
+        // We transform the events into a timeline of states for easier drawing.
+        const timelineData = [];
+        let currentNetWorth = initialNetWorth;
+
+        // Add an initial state at day 0
+        timelineData.push({
+            day: 0,
+            netWorthBefore: initialNetWorth,
+            netWorthAfter: initialNetWorth,
+            event: { type: 'start', amount: 0, label: 'Starting Balance'}
+        });
+
+        financialEvents.forEach(event => {
+            const netWorthBefore = currentNetWorth;
+            if (event.type === 'income') {
+                currentNetWorth += event.amount;
+            } else {
+                currentNetWorth -= event.amount;
+            }
+            timelineData.push({
+                day: event.day,
+                netWorthBefore: netWorthBefore,
+                netWorthAfter: currentNetWorth,
+                event: event
+            });
+        });
+        
+        // Add a final state at the end of the month
+         timelineData.push({
+            day: 31,
+            netWorthBefore: currentNetWorth,
+            netWorthAfter: currentNetWorth,
+            event: { type: 'end', amount: 0, label: 'Ending Balance'}
+        });
+
+
+        // --- 3. SVG and Chart Setup ---
+        const margin = { top: 80, right: 50, bottom: 40, left: 50 };
+        const width = 1100 - margin.left - margin.right;
+        const height = 500 - margin.top - margin.bottom;
+
+        const svg = d3.select("#chart-container")
+            .append("svg")
+            .attr("width", width + margin.left + margin.right)
+            .attr("height", height + margin.top + margin.bottom)
+            .append("g")
+            .attr("transform", `translate(${margin.left}, ${margin.top})`);
+
+        // --- 4. Scales ---
+        const xScale = d3.scaleLinear()
+            .domain([0, 31]) // Days in a month
+            .range([0, width]);
+
+        const maxNetWorth = d3.max(timelineData, d => d.netWorthAfter);
+        const heightScale = d3.scaleLinear()
+            .domain([0, maxNetWorth])
+            .range([0, height * 0.6]); // Max thickness of the flow
+
+        const chartCenterY = height / 2;
+
+        // --- 5. Draw the Main Net Worth Flow ---
+        // We create points for the top and bottom edges of the flow
+        const areaPoints = [];
+        timelineData.forEach(d => {
+            const x = xScale(d.day);
+            const halfHeightBefore = heightScale(d.netWorthBefore) / 2;
+            const halfHeightAfter = heightScale(d.netWorthAfter) / 2;
+
+            // Add point before the event
+            areaPoints.push({ x: x, y0: chartCenterY + halfHeightBefore, y1: chartCenterY - halfHeightBefore });
+            // Add point after the event (at same x) to show immediate change
+            if(d.netWorthBefore !== d.netWorthAfter) {
+                 areaPoints.push({ x: x, y0: chartCenterY + halfHeightAfter, y1: chartCenterY - halfHeightAfter });
+            }
+        });
+        
+        // Remove duplicate points to create smooth transitions
+        const uniqueAreaPoints = Array.from(new Map(areaPoints.map(p => [`${p.x}`, p])).values());
+
+        const areaGenerator = d3.area()
+            .x(d => d.x)
+            .y0(d => d.y0)
+            .y1(d => d.y1)
+            .curve(d3.curveStepAfter); // Creates the stepped look
+
+        svg.append("path")
+            .datum(uniqueAreaPoints)
+            .attr("class", "net-worth-flow")
+            .attr("d", areaGenerator);
+
+        // --- 6. Draw Income and Expense Flows & Labels ---
+        const events = svg.append("g")
+            .selectAll("g")
+            .data(timelineData.filter(d => d.event.type === 'income' || d.event.type === 'expense'))
+            .join("g")
+            .attr("transform", d => `translate(${xScale(d.day)}, 0)`);
+        
+        // Draw the flows
+        events.append("path")
+            .attr("class", d => d.event.type === 'income' ? 'income-flow' : 'expense-flow')
+            .attr("d", d => {
+                const path = d3.path();
+                const eventAmountHeight = heightScale(d.event.amount);
+                const halfHeightBefore = heightScale(d.netWorthBefore) / 2;
+                const halfHeightAfter = heightScale(d.netWorthAfter) / 2;
+
+                if (d.event.type === 'income') {
+                    const startY = chartCenterY - halfHeightBefore - eventAmountHeight;
+                    const endY = chartCenterY - halfHeightAfter;
+                    path.moveTo(0, -margin.top + 20); // Start from top
+                    path.bezierCurveTo(0, -20, 0, endY + 20, 0, endY);
+                } else { // Expense
+                    const startY = chartCenterY + halfHeightBefore;
+                    const endY = chartCenterY + halfHeightAfter + eventAmountHeight;
+                    path.moveTo(0, startY);
+                    path.bezierCurveTo(0, startY + 20, 0, endY - 20, 0, height + margin.bottom - 20); // End at bottom
+                }
+                return path.toString();
+            })
+            .style("stroke-width", d => heightScale(d.event.amount));
+
+
+        // Add event labels
+        events.append("text")
+            .attr("class", "event-label")
+            .attr("y", d => d.event.type === 'income' ? -margin.top + 35 : height + margin.bottom - 35)
+            .text(d => d.event.label);
+        
+        // Add amount labels
+        events.append("text")
+            .attr("class", d => `amount-label ${d.event.type}-amount`)
+             .attr("y", d => d.event.type === 'income' ? -margin.top + 55 : height + margin.bottom - 20)
+            .text(d => `${d.event.type === 'income' ? '+' : '-'}$${d.event.amount.toLocaleString()}`);
+
+        // --- 7. Add Time Axis ---
+        const xAxis = d3.axisBottom(xScale)
+            .ticks(10)
+            .tickSize(-height) // Grid lines
+            .tickFormat(d => `Day ${d}`);
+
+        svg.append("g")
+            .attr("transform", `translate(0, ${height})`)
+            .call(xAxis)
+            .call(g => g.select(".domain").remove())
+            .selectAll(".tick text")
+            .attr("class", "axis-text")
+            .attr("dy", 15);
+
+    </script>
+</body>
+</html>
