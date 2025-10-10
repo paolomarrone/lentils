@@ -20,29 +20,17 @@
             border-radius: 8px;
             box-shadow: 0 6px 20px rgba(0,0,0,0.08);
             padding: 1.5rem;
+            cursor: grab;
         }
-        .controls {
-            margin-bottom: 1rem;
+        .chart-container:active {
+            cursor: grabbing;
         }
-        .controls button {
-            margin: 0 5px;
-            padding: 8px 15px;
-            font-size: 14px;
-            border: 1px solid #ccc;
-            border-radius: 5px;
-            background-color: #fff;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        .controls button:hover {
-            background-color: #f0f0f0;
-        }
-        /* (The rest of the CSS is the same as before) */
+        /* (The rest of the CSS is the same) */
         .net-worth-flow { fill: #00bfa5; opacity: 0.7; }
         .income-flow { stroke: #2ecc71; stroke-width: 0; fill: #2ecc71; opacity: 0.8; }
         .expense-flow { stroke: #e74c3c; stroke-width: 0; fill: #e74c3c; opacity: 0.8; }
-        .event-label { font-size: 12px; fill: #555; text-anchor: middle; }
-        .amount-label { font-size: 11px; font-weight: bold; text-anchor: middle; }
+        .event-label { font-size: 12px; fill: #555; text-anchor: middle; pointer-events: none; }
+        .amount-label { font-size: 11px; font-weight: bold; text-anchor: middle; pointer-events: none; }
         .income-amount { fill: #27ae60; }
         .expense-amount { fill: #c0392b; }
         .axis-text { font-size: 12px; fill: #888; }
@@ -53,30 +41,17 @@
 <body>
     <h1>Interactive Personal Finance Flow</h1>
 
-    <div class="controls">
-        <button id="pan-left">Pan Left ←</button>
-        <button id="pan-right">Pan Right →</button>
-        <button id="zoom-in">Zoom In +</button>
-        <button id="zoom-out">Zoom Out -</button>
-        <button id="reset-zoom">Reset</button>
-    </div>
-
     <div id="chart-container" class="chart-container"></div>
 
     <!-- Load the D3.js library -->
     <script src="https://d3js.org/d3.v7.min.js"></script>
+    <!-- Load the external data file -->
+    <script src="data.js"></script>
+    
     <script>
-        // --- 1. Data and Configuration ---
-        // Let's create more data to make panning/zooming meaningful
-        const initialNetWorth = 5000;
-        const financialEvents = [
-            // Month 1
-            { day: 1, type: 'income', amount: 2500, label: 'Salary' }, { day: 5, type: 'expense', amount: 1000, label: 'Rent' }, { day: 8, type: 'expense', amount: 150, label: 'Groceries' }, { day: 16, type: 'income', amount: 300, label: 'Freelance' }, { day: 26, type: 'expense', amount: 400, label: 'Car Payment' },
-            // Month 2
-            { day: 32, type: 'income', amount: 2500, label: 'Salary' }, { day: 36, type: 'expense', amount: 1000, label: 'Rent' }, { day: 40, type: 'expense', amount: 250, label: 'Groceries' }, { day: 45, type: 'expense', amount: 150, label: 'Insurance' }, { day: 55, type: 'expense', amount: 300, label: 'Utilities' },
-            // Month 3
-            { day: 61, type: 'income', amount: 2500, label: 'Salary' }, { day: 63, type: 'income', amount: 500, label: 'Bonus' }, { day: 66, type: 'expense', amount: 1000, label: 'Rent' }, { day: 75, type: 'expense', amount: 800, label: 'Vacation' }, { day: 85, type: 'expense', amount: 200, label: 'Shopping' },
-        ];
+        // --- 1. Use Data from data.js ---
+        // The 'chartData' object is now available globally from data.js
+        const { initialNetWorth, financialEvents } = chartData;
         financialEvents.sort((a, b) => a.day - b.day);
 
         // --- 2. Pre-process Data ---
@@ -89,7 +64,7 @@
             else currentNetWorth -= event.amount;
             timelineData.push({ day: event.day, netWorthBefore: netWorthBefore, netWorthAfter: currentNetWorth, event: event });
         });
-        const lastDay = 90;
+        const lastDay = d3.max(timelineData, d => d.day) || 365;
         timelineData.push({ day: lastDay, netWorthBefore: currentNetWorth, netWorthAfter: currentNetWorth, event: { type: 'end', amount: 0, label: 'End'} });
 
         // --- 3. SVG and Chart Setup ---
@@ -104,7 +79,6 @@
             .append("g")
             .attr("transform", `translate(${margin.left}, ${margin.top})`);
         
-        // Add a clip path to prevent elements from drawing outside the chart area
         svg.append("defs").append("clipPath")
             .attr("id", "clip")
             .append("rect")
@@ -127,12 +101,8 @@
         const xAxis = d3.axisBottom(xScale).ticks(10).tickSize(-height).tickFormat(d => `Day ${d}`);
         const gX = svg.append("g").attr("transform", `translate(0, ${height})`).call(xAxis);
 
-        // --- 5. Drawing Logic (now reusable) ---
-        const areaGenerator = d3.area()
-            .y0(d => d.y0)
-            .y1(d => d.y1)
-            .curve(d3.curveStepAfter);
-
+        // --- 5. Drawing Logic ---
+        const areaGenerator = d3.area().y0(d => d.y0).y1(d => d.y1).curve(d3.curveStepAfter);
         const netWorthPath = chartArea.append("path").attr("class", "net-worth-flow");
         const eventGroups = chartArea.append("g");
 
@@ -161,8 +131,7 @@
                 .join("g")
                 .attr("transform", d => `translate(${newXScale(d.day)}, 0)`);
             
-            // Re-draw all event components
-            events.selectAll("*").remove(); // Simple way to redraw, can be optimized
+            events.selectAll("*").remove(); 
 
             events.append("path")
                 .attr("class", d => d.event.type === 'income' ? 'income-flow' : 'expense-flow')
@@ -170,11 +139,11 @@
                     const path = d3.path();
                     const halfHeightBefore = heightScale(d.netWorthBefore) / 2;
                     if (d.event.type === 'income') {
-                        path.moveTo(0, -margin.top);
+                        path.moveTo(0, -margin.top + 20);
                         path.bezierCurveTo(0, -20, 0, chartCenterY - halfHeightBefore, 0, chartCenterY - halfHeightBefore);
                     } else {
                         path.moveTo(0, chartCenterY + halfHeightBefore);
-                        path.bezierCurveTo(0, chartCenterY + halfHeightBefore + 20, 0, height + margin.bottom, 0, height + margin.bottom);
+                        path.bezierCurveTo(0, chartCenterY + halfHeightBefore + 20, 0, height + margin.bottom - 20, 0, height + margin.bottom - 20);
                     }
                     return path.toString();
                 })
@@ -186,34 +155,15 @@
 
         // --- 6. Zoom Logic ---
         const zoom = d3.zoom()
-            .scaleExtent([1, 10]) // Min zoom 1x (full view), Max zoom 10x
-            .translateExtent([[0, 0], [width, height]]) // Don't allow panning beyond the chart boundaries
+            .scaleExtent([1, 20]) // Allow zooming in further
+            .translateExtent([[0, 0], [width, height]])
             .extent([[0, 0], [width, height]])
             .on("zoom", (event) => {
                 update(event.transform);
             });
 
-        svg.call(zoom);
-
-        // --- 7. Button Controls ---
-        const panAmount = 100;
-        const zoomFactor = 1.5;
-
-        d3.select("#pan-left").on("click", () => {
-            svg.transition().call(zoom.translateBy, panAmount, 0);
-        });
-        d3.select("#pan-right").on("click", () => {
-            svg.transition().call(zoom.translateBy, -panAmount, 0);
-        });
-        d3.select("#zoom-in").on("click", () => {
-            svg.transition().call(zoom.scaleBy, zoomFactor);
-        });
-        d3.select("#zoom-out").on("click", () => {
-            svg.transition().call(zoom.scaleBy, 1 / zoomFactor);
-        });
-        d3.select("#reset-zoom").on("click", () => {
-            svg.transition().call(zoom.transform, d3.zoomIdentity); // Reset to original view
-        });
+        // Disable zoom on double-click, so it doesn't interfere with other potential interactions
+        svg.call(zoom).on("dblclick.zoom", null);
         
         // Initial Draw
         update(d3.zoomIdentity);
