@@ -74,7 +74,7 @@ function parse (input) {
 				throw `invalid line`;
 			}
 			s.date = new Date(r.groups.date);
-			s.line = i;
+			s.line = i + 1;
 			statements.push(s);
 		} catch (e) {
 			throw `Parsing error at line ${i}: ${line}. ${e}`;
@@ -111,7 +111,7 @@ function parse_accounts(statements) {
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
 				if (!accounts[entry.account])
-					throw `account not open: ${entry.account}`;
+					throw `${s.line}: account not open: ${entry.account}`;
 				entry.account = accounts[entry.account];
 			}
 		}
@@ -136,7 +136,7 @@ function balance(statements) {
 				}
 				else {
 					if (emptyentry)
-						throw "too many empty entries: ", s;
+						throw `${s.line}: too many empty entries`;
 					emptyentry = entry;
 				}
 			}
@@ -164,7 +164,7 @@ function balance(statements) {
 					//       and "tag" in order to calculate things like the capital gain
 				}
 				else
-					throw "doesn't balance to 0";
+					throw `${s.line}: doesn't balance to 0`;
 			}
 
 			for (let e = 0; e < s.entries.length; e++) {

@@ -43,7 +43,7 @@ try {
 		process.exit(1);
 	}
 } catch (error) {
-	console.error(`Error processing ledger file: ${error}`);
+	console.error(`Error: ${error}`);
 	process.exit(1);
 }
 
