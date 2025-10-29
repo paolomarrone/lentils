@@ -142,6 +142,8 @@ function balance(statements) {
 			}
 			if (emptyentry) {
 				for (const c in amounts) {
+					if (amounts[c] == 0)
+						continue;
 					s.entries.push({
 						account:  emptyentry.account,
 						amount:   -amounts[c],
