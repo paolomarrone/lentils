@@ -29,13 +29,18 @@ if (!fs.existsSync(filePath)) {
 const input = fs.readFileSync(filePath, 'utf-8');
 
 try {
-	const statements = parse(input);
+	const { statements, accounts } = parse(input);
 	
 	if (command === 'parse') {
-		console.log('Parsed Transactions:');
+		console.log("Accounts:");
+		for (let a in accounts)
+			console.log(a, ":", accounts[a]);
+		console.log('Statements:');
 		statements.forEach(s => console.log(s));
 	} else if (command === 'balance') {
-		const accounts = balance(statements);
+		balance(statements);
+		console.log('Statements:');
+		statements.forEach(s => console.log(s));
 		console.log('Account Balances:');
 		console.log(accounts);
 	} else {

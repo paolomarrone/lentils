@@ -80,11 +80,14 @@ function parse (input) {
 			throw `Parsing error at line ${i}: ${line}. ${e}`;
 		}
 	}
-	return statements.sort((a, b) => a.date - b.date);
+	statements.sort((a, b) => a.date - b.date);
+	return {
+		statements: statements,
+		accounts: parse_accounts(statements)
+	};
 }
 
-function balance(statements) {
-
+function parse_accounts(statements) {
 	const accounts = {};
 
 	for (let i = 0; i < statements.length; i++) {
@@ -92,28 +95,45 @@ function balance(statements) {
 		
 		switch (s.type) {
 		case "open": {
-			if (accounts[s.account])
+			if (accounts[s.account]?.open)
 				throw `${s.line}: ${s.account} account already open`;
-			accounts[s.account] = {};
+			accounts[s.account] = { id: s.account, open: true };
+			s.account = accounts[s.account];
 			break;
 		}
 		case "close": {
-			if (!accounts[s.account])
+			if (!accounts[s.account]?.open)
 				throw `${s.line}: ${s.account} closing invalid account`;
-			for (const c in accounts[s.account])
-				if (accounts[s.account][c] != 0)
-					throw `closing not empty account`
-			delete accounts[s.account];
+			accounts[s.account].open = false;
+			s.account = accounts[s.account];
 		}
 		case "record": {
-			const amounts = {};
-			let emptyentry;
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
 				if (!accounts[entry.account])
 					throw `account not open: ${entry.account}`;
-				if (entry.currency)
-					amounts[entry.currency] = (amounts[entry.currency] ?? 0) + entry.amount;
+				entry.account = accounts[entry.account];
+			}
+		}
+		}
+	}
+	return accounts;
+}
+
+function balance(statements) {
+
+	for (let i = 0; i < statements.length; i++) {
+		const s = statements[i];
+		
+		if (s.type == "record") {
+			const amounts = {};
+			let emptyentry;
+			for (let e = 0; e < s.entries.length; e++) {
+				const entry = s.entries[e];
+				if (entry.currency) {
+					amounts[entry.currency] ??= 0;
+					amounts[entry.currency] += entry.amount;
+				}
 				else {
 					if (emptyentry)
 						throw "too many empty entries: ", s;
@@ -147,13 +167,11 @@ function balance(statements) {
 
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
-				accounts[entry.account][entry.currency] = (accounts[entry.account][entry.currency] ?? 0) + entry.amount;
+				entry.account[entry.currency] ??= 0;
+				entry.account[entry.currency] += entry.amount;
 			}
 		}
-		}
 	}
-
-	return accounts;
 }
 
 export { parse, balance };
