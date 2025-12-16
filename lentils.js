@@ -1,24 +1,24 @@
 #!/bin/node
 
 const grammar = (() => {
-	const date    = /(?<date>\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?)/.source;
-	const open    = /open/.source;
-	const close   = /close/.source;
-	const balance = /balance/.source;
-	const info    = /(?<info>"[^\"]+")/.source;
-	const account = /(?<account>\w+(?::\w+)*)/.source;
-	const value   = /(?<amount>(?:\+|-)?\d+(?:\.\d+)?)\s+(?<currency>[\w\$\£\€\.]+)/.source;
-	const tags    = /(?<tags>#\w+(?:\s+#\w+)*)/.source;
-	const space   = /\s+/.source;
-	const endline = /\s*(?:;.*)?$/.source;
+	const _date     = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
+	const _account  = /\w+(?::\w+)*/.source;
+	const _number   = /(?:\+|-)?\d+(?:\.\d+)?/.source;
+	const _currency = /[\w\$\£\€\.]+/.source;
+	const _info     = /"[^\"]+"/.source;
+	const _tags     = /#\w+(?:\s+#\w+)*/.source;
+	const _s        = /\s+/.source;
+	const _endline  = /\s*(?:;.*)?$/.source;
 
-	return {
-		open:    new RegExp(`^${date}${space}${open}${space}${account}${endline}`),
-		close:   new RegExp(`^${date}${space}${close}${space}${account}${endline}`),
-		balance: new RegExp(`^${date}${space}${balance}${space}${account}${space}${value}${endline}`),
-		record:  new RegExp(`^${date}${space}${info}(?:${space}${tags})?${endline}`),
-		entry:   new RegExp(`^${account}(?:${space}${value})?${endline}`)
-	};
+	return new RegExp(
+		`((?<date>${_date})${_s}` +
+			`((open${_s}(?<open_account>${_account}))|` +
+			`(close${_s}(?<close_account>${_account}))|` +
+			`(balance${_s}(?<bal_account>${_account})${_s}(?<bal_amount>${_number})${_s}(?<bal_currency>${_currency}))|` + 
+			`((?<record_info>${_info})(${_s}(?<record_tags>${_tags}))?)))|` +
+		`((?<entry_account>${_account})(${_s}(?<entry_amount>${_number})${_s}(?<entry_currency>${_currency}))?)` +
+		_endline
+	);
 })();
 
 function parse (input) {
@@ -27,57 +27,58 @@ function parse (input) {
 	let s;
 	for (let i = 0; i < lines.length; i++) {
 		let line = lines[i].trim();
-		let r;
 		try {
 			if (line == "" || line[0] == ';') {
 				continue;
 			}
-			else if (r = grammar.open.exec(line)) {
+			const r = grammar.exec(line);
+
+			if (r.groups.open_account) {
 				s = {
 					type: "open",
-					account: r.groups.account
+					account: r.groups.open_account
 				};
 			}
-			else if (r = grammar.close.exec(line)) {
+			else if (r.groups.close_account) {
 				s = {
 					type: "close",
-					account: r.groups.account,
+					account: r.groups.close_account
 				};
 			}
-			else if (r = grammar.balance.exec(line)) {
+			else if (r.groups.bal_account) {
 				s = {
 					type: "balance",
-					account:  r.groups.account,
-					amount:   r.groups.amount,
-					currency: r.groups.currency,
+					account:  r.groups.bal_account,
+					amount:   r.groups.bal_amount,
+					currency: r.groups.bal_currency,
 				};
 			}
-			else if (r = grammar.record.exec(line)) {
+			else if (r.groups.record_info) {
 				s = {
 					type: "record",
-					info: r.groups.info,
-					tags: r.groups.tags,
+					info: r.groups.record_info,
+					tags: r.groups.record_tags,
 					entries: [],
 				};
 			}
-			else if (r = grammar.entry.exec(line)) {
+			else if (r.groups.entry_account) {
 				if (s?.type != "record")
-					throw "entry for no record";
+					throw new Error("entry for no record");
 				s.entries.push({
-					account:  r.groups.account,
-					amount:   Number(r.groups.amount),
-					currency: r.groups.currency
+					account:  r.groups.entry_account,
+					amount:   Number(r.groups.entry_amount),
+					currency: r.groups.entry_currency
 				});
 				continue;
 			}
 			else {
-				throw `invalid line`;
+				throw new Error(`invalid line`);
 			}
 			s.date = new Date(r.groups.date);
 			s.line = i + 1;
 			statements.push(s);
 		} catch (e) {
-			throw `Parsing error at line ${i}: ${line}. ${e}`;
+			throw new Error(`Parsing error at line ${i}: ${line}. ${e}`);
 		}
 	}
 	statements.sort((a, b) => a.date - b.date);
@@ -96,24 +97,26 @@ function parse_accounts(statements) {
 		switch (s.type) {
 		case "open": {
 			if (accounts[s.account]?.open)
-				throw `${s.line}: ${s.account} account already open`;
+				throw new Error(`${s.line}: ${s.account} account already open`);
 			accounts[s.account] = { id: s.account, open: true };
 			s.account = accounts[s.account];
 			break;
 		}
 		case "close": {
 			if (!accounts[s.account]?.open)
-				throw `${s.line}: ${s.account} closing invalid account`;
+				throw new Error(`${s.line}: ${s.account} closing invalid account`);
 			accounts[s.account].open = false;
 			s.account = accounts[s.account];
+			break;
 		}
 		case "record": {
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
 				if (!accounts[entry.account])
-					throw `${s.line}: account not open: ${entry.account}`;
+					throw new Error(`${s.line}: account not open: ${entry.account}`);
 				entry.account = accounts[entry.account];
 			}
+			break;
 		}
 		}
 	}
@@ -136,7 +139,7 @@ function balance(statements) {
 				}
 				else {
 					if (emptyentry)
-						throw `${s.line}: too many empty entries`;
+						throw new Error(`${s.line}: too many empty entries`);
 					emptyentry = entry;
 				}
 			}
@@ -162,10 +165,10 @@ function balance(statements) {
 				if (Object.keys(amounts).filter(ak => amounts[ak]).length >= 2) {
 					// TODO: we can infer price here. We can both add it to the future price system,
 					//       and "tag" in order to calculate things like the capital gain
-					throw `${s.line}: multicurrency conversion not implemented yet`;
+					throw new Error(`${s.line}: multicurrency conversion not implemented yet`);
 				}
 				else
-					throw `${s.line}: doesn't balance to 0`;
+					throw new Error(`${s.line}: doesn't balance to 0`);
 			}
 
 			for (let e = 0; e < s.entries.length; e++) {
