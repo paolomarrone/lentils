@@ -109,6 +109,12 @@ function parse_accounts(statements) {
 			s.account = accounts[s.account];
 			break;
 		}
+		case "balance": {
+			if (!accounts[s.account])
+				throw new Error(`${s.line}: ${s.account} balancing invalid account`);
+			s.account = accounts[s.account];
+			break;
+		}
 		case "record": {
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
@@ -175,6 +181,11 @@ function balance(statements) {
 				const entry = s.entries[e];
 				entry.account[entry.currency] ??= 0;
 				entry.account[entry.currency] += entry.amount;
+			}
+		}
+		else if (s.type == 'balance') {
+			if (s.account[s.currency] != s.amount) {
+				throw new Error(`${s.line}: balance mismatch. Cur = ${s.account[s.currency]} while ${s.amount} was expected`);
 			}
 		}
 	}

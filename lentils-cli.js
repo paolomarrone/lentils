@@ -54,6 +54,9 @@ function print_statements(statements) {
 		if (st.type == 'open' || st.type == 'close') {
 			console.log(st.date, st.type.toUpperCase(), st.account.id);
 		}
+		else if (st.type == 'balance') {
+			console.log(st.date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
+		}
 		else if (st.type == "record") {
 			console.log(st.date, st.info, st.tags ?? "");
 			for (let e = 0; e < st.entries.length; e++) {
