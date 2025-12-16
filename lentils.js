@@ -159,9 +159,10 @@ function balance(statements) {
 					balanced = false;
 
 			if (!balanced) {
-				if (Object.keys(amounts) == 2) {
+				if (Object.keys(amounts).filter(ak => amounts[ak]).length >= 2) {
 					// TODO: we can infer price here. We can both add it to the future price system,
 					//       and "tag" in order to calculate things like the capital gain
+					throw `${s.line}: multicurrency conversion not implemented yet`;
 				}
 				else
 					throw `${s.line}: doesn't balance to 0`;

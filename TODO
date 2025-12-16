@@ -1,1 +1,2 @@
 - error on closing non-empty accounts
+- we shouldn't really use js floats
