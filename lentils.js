@@ -2,23 +2,24 @@
 import Big from './big.mjs';
 
 const grammar = (() => {
-	const _date     = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
-	const _account  = /\w+(?::\w+)*/.source;
-	const _number   = /(?:\+|-)?\d+(?:\.\d+)?/.source;
-	const _currency = /[\w\$\£\€\.]+/.source;
-	const _info     = /"[^\"]+"/.source;
-	const _tags     = /#\w+(?:\s+#\w+)*/.source;
-	const _s        = /\s+/.source;
-	const _endline  = /\s*(?:;.*)?$/.source;
+	const date     = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
+	const account  = /\w+(?::\w+)*/.source;
+	const number   = /(?:\+|-)?\d+(?:\.\d+)?/.source;
+	const currency = /[\w\$\£\€\.]+/.source;
+	const info     = /"[^\"]+"/.source;
+	const tags     = /#\w+(?:\s+#\w+)*/.source;
+	const s        = /\s+/.source;
+	const endline  = /\s*(?:;.*)?$/.source;
 
 	return new RegExp(
-		`((?<date>${_date})${_s}` +
-			`((open${_s}(?<open_account>${_account}))|` +
-			`(close${_s}(?<close_account>${_account}))|` +
-			`(balance${_s}(?<bal_account>${_account})${_s}(?<bal_amount>${_number})${_s}(?<bal_currency>${_currency}))|` + 
-			`((?<record_info>${_info})(${_s}(?<record_tags>${_tags}))?)))|` +
-		`((?<entry_account>${_account})(${_s}(?<entry_amount>${_number})${_s}(?<entry_currency>${_currency}))?)` +
-		_endline
+		`((?<date>${date})${s}` +
+			`((open${s}(?<open_account>${account}))|` +
+			`(close${s}(?<close_account>${account}))|` +
+			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_currency>${currency}))|` + 
+			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?)))|` +
+		`((?<entry_account>${account})(${s}(?<entry_amount>${number})${s}(?<entry_currency>${currency}))?` +
+			`(${s}@${s}(?<entry_price_amount>${number})${s}(?<entry_price_currency>${currency}))?)`+
+		endline
 	);
 })();
 
@@ -68,7 +69,9 @@ function parse (input) {
 				s.entries.push({
 					account:  r.groups.entry_account,
 					amount:   r.groups.entry_amount ? new Big(r.groups.entry_amount) : undefined,
-					currency: r.groups.entry_currency
+					currency: r.groups.entry_currency,
+					price_amount: r.groups.entry_price_amount ? new Big(r.groups.entry_price_amount) : undefined,
+					price_currency: r.groups.entry_price_currency,
 				});
 				continue;
 			}
