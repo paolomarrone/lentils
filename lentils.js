@@ -1,4 +1,5 @@
 #!/bin/node
+import Big from './big.mjs';
 
 const grammar = (() => {
 	const _date     = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
@@ -49,7 +50,7 @@ function parse (input) {
 				s = {
 					type: "balance",
 					account:  r.groups.bal_account,
-					amount:   r.groups.bal_amount,
+					amount:   new Big(r.groups.bal_amount),
 					currency: r.groups.bal_currency,
 				};
 			}
@@ -66,7 +67,7 @@ function parse (input) {
 					throw new Error("entry for no record");
 				s.entries.push({
 					account:  r.groups.entry_account,
-					amount:   Number(r.groups.entry_amount),
+					amount:   r.groups.entry_amount ? new Big(r.groups.entry_amount) : undefined,
 					currency: r.groups.entry_currency
 				});
 				continue;
@@ -140,8 +141,8 @@ function balance(statements) {
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
 				if (entry.currency) {
-					amounts[entry.currency] ??= 0;
-					amounts[entry.currency] += entry.amount;
+					amounts[entry.currency] ??= new Big(0);
+					amounts[entry.currency] = amounts[entry.currency].plus(entry.amount);
 				}
 				else {
 					if (emptyentry)
@@ -151,24 +152,24 @@ function balance(statements) {
 			}
 			if (emptyentry) {
 				for (const c in amounts) {
-					if (amounts[c] == 0)
+					if (amounts[c].eq(0))
 						continue;
 					s.entries.push({
 						account:  emptyentry.account,
-						amount:   -amounts[c],
+						amount:   amounts[c].times(-1), 
 						currency: c
 					});
-					amounts[c] = 0;
+					amounts[c] = new Big(0);
 				}
 				s.entries.splice(s.entries.indexOf(emptyentry), 1);
 			}
 			let balanced = true;
 			for (const c in amounts)
-				if (amounts[c] != 0)
+				if (!amounts[c].eq(0))
 					balanced = false;
 
 			if (!balanced) {
-				if (Object.keys(amounts).filter(ak => amounts[ak]).length >= 2) {
+				if (Object.keys(amounts).filter(ak => !amounts[ak].eq(0)).length >= 2) {
 					// TODO: we can infer price here. We can both add it to the future price system,
 					//       and "tag" in order to calculate things like the capital gain
 					throw new Error(`${s.line}: multicurrency conversion not implemented yet`);
@@ -179,13 +180,14 @@ function balance(statements) {
 
 			for (let e = 0; e < s.entries.length; e++) {
 				const entry = s.entries[e];
-				entry.account[entry.currency] ??= 0;
-				entry.account[entry.currency] += entry.amount;
+				entry.account[entry.currency] ??= new Big(0);
+				entry.account[entry.currency] = entry.account[entry.currency].plus(entry.amount);
 			}
 		}
 		else if (s.type == 'balance') {
-			if (s.account[s.currency] != s.amount) {
-				throw new Error(`${s.line}: balance mismatch. Cur = ${s.account[s.currency]} while ${s.amount} was expected`);
+			const currentBal = s.account[s.currency] || new Big(0);
+			if (!currentBal.eq(s.amount)) {
+				throw new Error(`${s.line}: balance mismatch. Cur = ${currentBal.toString()} while ${s.amount.toString()} was expected`);
 			}
 		}
 	}
