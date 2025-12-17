@@ -1,4 +1,3 @@
-#!/bin/node
 import Big from './big.mjs';
 
 const grammar = (() => {
@@ -12,13 +11,17 @@ const grammar = (() => {
 	const endline  = /\s*(?:;.*)?$/.source;
 
 	return new RegExp(
-		`((?<date>${date})${s}` +
+		`^((?<date>${date})${s}` +
 			`((open${s}(?<open_account>${account}))|` +
 			`(close${s}(?<close_account>${account}))|` +
 			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_currency>${currency}))|` + 
-			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?)))|` +
-		`((?<entry_account>${account})(${s}(?<entry_amount>${number})${s}(?<entry_currency>${currency}))?` +
-			`(${s}@${s}(?<entry_price_amount>${number})${s}(?<entry_price_currency>${currency}))?)`+
+			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
+		')|' +
+		`^((?<entry_account>${account})` +
+			`(${s}(?<entry_amount>${number})${s}(?<entry_currency>${currency})` +
+				`(${s}@@${s}(?<entry_price_amount>${number})${s}(?<entry_price_currency>${currency}))?` +
+			`)?` +
+		`)` +
 		endline
 	);
 })();
@@ -34,6 +37,8 @@ function parse (input) {
 				continue;
 			}
 			const r = grammar.exec(line);
+			if (!r)
+				throw new Error("Invalid line");
 
 			if (r.groups.open_account) {
 				s = {
