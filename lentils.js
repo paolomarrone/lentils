@@ -7,13 +7,14 @@ const grammar = (() => {
 	const currency   = /[\w\$\£\€\.]+/.source;
 	const info       = /"[^\"]+"/.source;
 	const tags       = /#\w+(?:\s+#\w+)*/.source;
-	const lot_method = /AVG|FIFO/.source;
+	const booking_method = /AVG|FIFO/.source;
 	const s          = /\s+/.source;
 	const endline    = /\s*(?:;.*)?$/.source;
 
 	return new RegExp(
+		`^(option${s}"booking_method"${s}"(?<option_booking_method>${booking_method})")${endline}|` +
 		`^((?<date>${date})${s}` +
-			`((open${s}(?<open_account>${account})(?:${s}(?<open_lot_method>${lot_method}))?)|` +
+			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking_method}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
 			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_currency>${currency}))|` +
 			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
@@ -44,11 +45,18 @@ function parse(input) {
 				throw new Error("Invalid line");
 			}
 
-			if (match.groups.open_account) {
+			if (match.groups.option_booking_method) {
+				statement = {
+					type: "option",
+					name: "booking_method",
+					value: match.groups.option_booking_method,
+				};
+			}
+			else if (match.groups.open_account) {
 				statement = {
 					type: "open",
 					account: match.groups.open_account,
-					lot_method: match.groups.open_lot_method || 'AVG',
+					booking_method: match.groups.open_booking_method,
 				};
 			}
 			else if (match.groups.close_account) {
@@ -92,15 +100,28 @@ function parse(input) {
 				throw new Error("invalid line");
 			}
 
-			statement.date = new Date(match.groups.date);
 			statement.line = i + 1;
+			if (match.groups.date) {
+				statement.date = new Date(match.groups.date);
+			}
 			statements.push(statement);
 		} catch (error) {
 			throw new Error(`Parsing error at line ${i + 1}: ${line}. ${error}`);
 		}
 	}
 
-	statements.sort((left, right) => left.date - right.date);
+	statements.sort((left, right) => {
+		if (left.type == 'option' && right.type != 'option') {
+			return -1;
+		}
+		if (right.type == 'option' && left.type != 'option') {
+			return 1;
+		}
+		if (left.type == 'option' && right.type == 'option') {
+			return left.line - right.line;
+		}
+		return left.date - right.date || left.line - right.line;
+	});
 
 	return {
 		statements: statements,
@@ -110,11 +131,23 @@ function parse(input) {
 
 function parse_accounts(statements) {
 	const accounts = {};
+	let default_booking_method = 'AVG';
+	let saw_booking_method_option = false;
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
 
 		switch (statement.type) {
+		case "option": {
+			if (statement.name == 'booking_method') {
+				if (saw_booking_method_option) {
+					throw new Error(`${statement.line}: booking_method option already set`);
+				}
+				default_booking_method = statement.value;
+				saw_booking_method_option = true;
+			}
+			break;
+		}
 		case "open": {
 			if (accounts[statement.account]?.open) {
 				throw new Error(`${statement.line}: ${statement.account} account already open`);
@@ -123,7 +156,7 @@ function parse_accounts(statements) {
 			accounts[statement.account] = {
 				id: statement.account,
 				open: true,
-				lot_method: statement.lot_method,
+				booking_method: statement.booking_method || default_booking_method,
 				lots: {},
 			};
 			statement.account = accounts[statement.account];
@@ -228,7 +261,7 @@ function apply_priced_purchase(record, entry) {
 	add_amount(entry.account, entry.currency, entry.amount);
 	const lot = lot_from_priced_entry(record.date, entry);
 
-	if (entry.account.lot_method == 'AVG') {
+	if (entry.account.booking_method == 'AVG') {
 		merge_avg_lot(entry.account, lot, record.line);
 	} else {
 		entry.account.lots[lot.currency] ??= [];
@@ -242,7 +275,7 @@ function apply_priced_purchase(record, entry) {
 
 function apply_priced_sale(record, entry) {
 	const quantity = entry.amount.abs();
-	const cost_basis_by_currency = entry.account.lot_method == 'FIFO'
+	const cost_basis_by_currency = entry.account.booking_method == 'FIFO'
 		? consume_fifo_lots(entry.account, entry.currency, quantity, record.line)
 		: consume_avg_lot(entry.account, entry.currency, quantity, record.line);
 

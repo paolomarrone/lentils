@@ -13,6 +13,7 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 	const output = [];
 
 	writeFileSync(ledgerPath, `
+option "booking_method" "FIFO"
 2000-01-01 open Assets:Cash
 2000-01-01 open Assets:Etfs
 
@@ -30,7 +31,9 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 		const printed = output.join('\n');
 
 		assert.equal(exit_code, 0);
+		assert.match(printed, /^OPTION "booking_method" "FIFO"$/m);
 		assert.match(printed, /^Statements:/m);
+		assert.match(printed, /OPEN Assets:Etfs FIFO/);
 		assert.match(printed, /"buy"/);
 		assert.match(printed, /1 DEMOFUND @ 10 EUR/);
 		assert.match(printed, /^Accounts:/m);

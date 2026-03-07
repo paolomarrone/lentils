@@ -1,7 +1,7 @@
 function format_account_inventory(account) {
 	const rendered = [];
 	const lot_currencies = new Set(Object.keys(account.lots ?? {}));
-	const reserved_keys = new Set(['id', 'open', 'lot_method', 'lots']);
+	const reserved_keys = new Set(['id', 'open', 'booking_method', 'lots']);
 	const balance_currencies = Object.keys(account)
 		.filter(key => !reserved_keys.has(key))
 		.sort();

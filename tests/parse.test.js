@@ -3,12 +3,37 @@ import assert from 'node:assert/strict';
 
 import { parseLedger, assertMessage } from './helpers.js';
 
-test('open accounts default to AVG lot method', () => {
+test('open accounts default to the AVG booking method', () => {
 	const { accounts } = parseLedger(`
-	2000-01-01 open Assets:Etfs
-	`);
+		2000-01-01 open Assets:Etfs
+		`);
 
-	assert.equal(accounts['Assets:Etfs'].lot_method, 'AVG');
+	assert.equal(accounts['Assets:Etfs'].booking_method, 'AVG');
+});
+
+test('global booking_method option applies to accounts without an explicit override', () => {
+	const { statements, accounts } = parseLedger(`
+		option "booking_method" "FIFO"
+		2000-01-01 open Assets:Etfs
+		2000-01-01 open Assets:Bonds AVG
+		`);
+
+	assert.equal(statements[0].type, 'option');
+	assert.equal(statements[0].name, 'booking_method');
+	assert.equal(statements[0].value, 'FIFO');
+	assert.equal(accounts['Assets:Etfs'].booking_method, 'FIFO');
+	assert.equal(accounts['Assets:Bonds'].booking_method, 'AVG');
+});
+
+test('parse rejects a second booking_method option', () => {
+	assertMessage(
+		() => parseLedger(`
+		option "booking_method" "AVG"
+		option "booking_method" "FIFO"
+		2000-01-01 open Assets:Etfs
+		`),
+		/booking_method option already set/
+	);
 });
 
 test('parse sorts statements by date', () => {

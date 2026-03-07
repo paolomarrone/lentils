@@ -72,9 +72,11 @@ function print_statements(statements, log = console.log) {
 	for (let s = 0; s < statements.length; s++) {
 		const st = statements[s];
 
-		if (st.type == 'open') {
-			const lot_method = st.account.lot_method == 'AVG' ? '' : ` ${st.account.lot_method}`;
-			log(st.date, `${st.type.toUpperCase()} ${st.account.id}${lot_method}`);
+		if (st.type == 'option') {
+			log(`${st.type.toUpperCase()} "${st.name}" "${st.value}"`);
+		} else if (st.type == 'open') {
+			const booking_method = st.account.booking_method == 'AVG' ? '' : ` ${st.account.booking_method}`;
+			log(st.date, `${st.type.toUpperCase()} ${st.account.id}${booking_method}`);
 		} else if (st.type == 'close') {
 			log(st.date, st.type.toUpperCase(), st.account.id);
 		} else if (st.type == 'balance') {
