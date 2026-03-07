@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import fs from 'fs';
+import { resolve } from 'path';
+import { fileURLToPath } from 'url';
 import { parse, balance } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
 
@@ -12,72 +14,88 @@ const usage = `
 	  help	  Show this help message
 `;
 
-const [command, filePath] = process.argv.slice(2);
 const commands = new Set(['parse', 'balance', 'help']);
 
-if (command === 'help' && !filePath) {
-	console.log(usage);
-	process.exit(0);
-}
+function run(args, io = {}) {
+	const log = io.log ?? console.log;
+	const error = io.error ?? console.error;
+	const existsSync = io.existsSync ?? fs.existsSync;
+	const readFileSync = io.readFileSync ?? fs.readFileSync;
+	const [command, filePath] = args;
 
-if (!commands.has(command) || !filePath) {
-	console.log(usage);
-	process.exit(1);
-}
-
-if (!fs.existsSync(filePath)) {
-	console.error(`Error: File not found: ${filePath}`);
-	process.exit(1);
-}
-
-const input = fs.readFileSync(filePath, 'utf-8');
-
-try {
-	const { statements, accounts } = parse(input);
-
-	if (command === 'parse') {
-		print_statements(statements);
-		print_accounts(accounts);
-	} else if (command === 'balance') {
-		balance(statements);
-		print_statements(statements);
-		print_accounts(accounts);
-	} else {
-		console.log(usage);
-		process.exit(1);
+	if (command === 'help' && !filePath) {
+		log(usage);
+		return 0;
 	}
-} catch (error) {
-	console.error(error);
-	process.exit(1);
+
+	if (!commands.has(command) || !filePath) {
+		log(usage);
+		return 1;
+	}
+
+	if (!existsSync(filePath)) {
+		error(`Error: File not found: ${filePath}`);
+		return 1;
+	}
+
+	const input = readFileSync(filePath, 'utf-8');
+
+	try {
+		const { statements, accounts } = parse(input);
+
+		if (command === 'parse') {
+			print_statements(statements, log);
+			print_accounts(accounts, log);
+		} else if (command === 'balance') {
+			balance(statements);
+			print_statements(statements, log);
+			print_accounts(accounts, log);
+		}
+	} catch (caught_error) {
+		error(caught_error);
+		return 1;
+	}
+
+	return 0;
 }
 
-function print_statements(statements) {
-	console.log("Statements: ");
+function is_main_module() {
+	return process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+}
+
+if (is_main_module()) {
+	process.exit(run(process.argv.slice(2)));
+}
+
+function print_statements(statements, log = console.log) {
+	log("Statements: ");
 	for (let s = 0; s < statements.length; s++) {
 		const st = statements[s];
 
 		if (st.type == 'open') {
 			const lot_method = st.account.lot_method == 'AVG' ? '' : ` ${st.account.lot_method}`;
-			console.log(st.date, `${st.type.toUpperCase()} ${st.account.id}${lot_method}`);
+			log(st.date, `${st.type.toUpperCase()} ${st.account.id}${lot_method}`);
 		} else if (st.type == 'close') {
-			console.log(st.date, st.type.toUpperCase(), st.account.id);
+			log(st.date, st.type.toUpperCase(), st.account.id);
 		} else if (st.type == 'balance') {
-			console.log(st.date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
+			log(st.date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
 		} else if (st.type == "record") {
-			console.log(st.date, st.info, st.tags ?? "");
+			log(st.date, st.info, st.tags ?? "");
 			for (let e = 0; e < st.entries.length; e++) {
 				const en = st.entries[e];
-				console.log("\t", en.account.id.padEnd(35, ' '), format_entry(en));
+				log("\t", en.account.id.padEnd(35, ' '), format_entry(en));
 			}
 		}
 	}
 }
 
-function print_accounts(accounts) {
-	console.log('Accounts:');
+function print_accounts(accounts, log = console.log) {
+	log('Accounts:');
 	for (let a in accounts) {
 		const ac = accounts[a];
 		const inventory = format_account_inventory(ac);
-		console.log(ac.id.padEnd(35, ' '), inventory);
+		log(ac.id.padEnd(35, ' '), inventory);
 	}
 }
+
+export { run };
