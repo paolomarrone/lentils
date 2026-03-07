@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import fs from 'fs';
-import path from 'path';
 import { parse, balance } from './lentils.js';
+import { format_account_inventory, format_entry } from './lentils-format.js';
 
 const usage = `
 	Usage: lentils-cli <command> <file>
@@ -12,26 +12,15 @@ const usage = `
 	  help	  Show this help message
 `;
 
-const args = process.argv.slice(2);
+const [command, filePath] = process.argv.slice(2);
 const commands = new Set(['parse', 'balance', 'help']);
 
-if (args.length === 1 && args[0] === 'help') {
+if (command === 'help' && !filePath) {
 	console.log(usage);
 	process.exit(0);
 }
 
-if (args.length < 2) {
-	console.log(usage);
-	process.exit(1);
-}
-
-let filePath;
-let command;
-
-if (commands.has(args[0])) {
-	command = args[0];
-	filePath = args[1];
-} else {
+if (!commands.has(command) || !filePath) {
 	console.log(usage);
 	process.exit(1);
 }
@@ -66,17 +55,19 @@ function print_statements(statements) {
 	console.log("Statements: ");
 	for (let s = 0; s < statements.length; s++) {
 		const st = statements[s];
-		if (st.type == 'open' || st.type == 'close') {
+
+		if (st.type == 'open') {
+			const lot_method = st.account.lot_method == 'AVG' ? '' : ` ${st.account.lot_method}`;
+			console.log(st.date, `${st.type.toUpperCase()} ${st.account.id}${lot_method}`);
+		} else if (st.type == 'close') {
 			console.log(st.date, st.type.toUpperCase(), st.account.id);
-		}
-		else if (st.type == 'balance') {
+		} else if (st.type == 'balance') {
 			console.log(st.date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
-		}
-		else if (st.type == "record") {
+		} else if (st.type == "record") {
 			console.log(st.date, st.info, st.tags ?? "");
 			for (let e = 0; e < st.entries.length; e++) {
 				const en = st.entries[e];
-				console.log("\t", en.account.id.padEnd(35, ' '), (en.currency ?? "").padEnd(5, ' '), en.amount)
+				console.log("\t", en.account.id.padEnd(35, ' '), format_entry(en));
 			}
 		}
 	}
@@ -86,10 +77,7 @@ function print_accounts(accounts) {
 	console.log('Accounts:');
 	for (let a in accounts) {
 		const ac = accounts[a];
-		let amounts = "";
-		for (let c in ac)
-			if (c != "id" && c != "open")
-				amounts += c.padEnd(5, ' ') + ((ac[c] ?? "") + "").padEnd(10, ' ');
-		console.log(ac.id.padEnd(35, ' '), amounts)
+		const inventory = format_account_inventory(ac);
+		console.log(ac.id.padEnd(35, ' '), inventory);
 	}
 }
