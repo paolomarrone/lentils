@@ -137,7 +137,7 @@ function parse_accounts(statements) {
 			break;
 		}
 		case "balance": {
-			if (!accounts[statement.account]) {
+			if (!accounts[statement.account]?.open) {
 				throw new Error(`${statement.line}: ${statement.account} balancing invalid account`);
 			}
 			statement.account = accounts[statement.account];
@@ -146,7 +146,7 @@ function parse_accounts(statements) {
 		case "record": {
 			for (let e = 0; e < statement.entries.length; e++) {
 				const entry = statement.entries[e];
-				if (!accounts[entry.account]) {
+				if (!accounts[entry.account]?.open) {
 					throw new Error(`${statement.line}: account not open: ${entry.account}`);
 				}
 				entry.account = accounts[entry.account];
