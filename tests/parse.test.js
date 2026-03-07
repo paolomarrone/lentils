@@ -13,7 +13,7 @@ test('open accounts default to AVG lot method', () => {
 
 test('parse sorts statements by date', () => {
 	const { statements } = parseLedger(`
-	2001-01-03 "third"
+		2001-01-03 "third"
 		Assets:Cash 1 EUR
 	2001-01-01 open Assets:Cash
 	2001-01-02 "second"
@@ -23,6 +23,26 @@ test('parse sorts statements by date', () => {
 	assert.equal(statements[0].type, 'open');
 	assert.equal(statements[1].info, '"second"');
 	assert.equal(statements[2].info, '"third"');
+});
+
+test('parse distinguishes unit prices from total prices', () => {
+	const { statements } = parseLedger(`
+		2000-01-01 open Assets:Cash
+		2000-01-01 open Assets:Etfs
+
+		2001-01-01 "buy"
+			Assets:Etfs 1 DEMOFUND @ 10 EUR
+			Assets:Cash -10 EUR
+
+		2001-01-02 "buy"
+			Assets:Etfs 1 DEMOFUND @@ 10 EUR
+			Assets:Cash -10 EUR
+		`);
+
+	const records = statements.filter(statement => statement.type === 'record');
+
+	assert.equal(records[0].entries[0].price_kind, 'unit');
+	assert.equal(records[1].entries[0].price_kind, 'total');
 });
 
 test('parse rejects invalid lines', () => {

@@ -20,7 +20,7 @@ const grammar = (() => {
 		`)${endline}|` +
 		`^((?<entry_account>${account})` +
 			`(${s}(?<entry_amount>${number})${s}(?<entry_currency>${currency})` +
-				`(${s}@@${s}(?<entry_price_amount>${number})${s}(?<entry_price_currency>${currency}))?` +
+				`(${s}(?<entry_price_kind>@@|@)${s}(?<entry_price_amount>${number})${s}(?<entry_price_currency>${currency}))?` +
 			`)?` +
 		`)${endline}`
 	);
@@ -82,6 +82,7 @@ function parse(input) {
 					account: match.groups.entry_account,
 					amount: match.groups.entry_amount ? new Big(match.groups.entry_amount) : undefined,
 					currency: match.groups.entry_currency,
+					price_kind: match.groups.entry_price_kind == '@' ? 'unit' : match.groups.entry_price_kind == '@@' ? 'total' : undefined,
 					price_amount: match.groups.entry_price_amount ? new Big(match.groups.entry_price_amount) : undefined,
 					price_currency: match.groups.entry_price_currency,
 				});
@@ -211,7 +212,7 @@ function balance_record(record) {
 }
 
 function apply_record_entry(record, entry) {
-	if (entry.price_amount) {
+	if (entry.price_kind) {
 		validate_priced_entry(entry, record.line);
 		if (entry.amount.gt(0)) {
 			return apply_priced_purchase(record, entry);
@@ -225,7 +226,7 @@ function apply_record_entry(record, entry) {
 
 function apply_priced_purchase(record, entry) {
 	add_amount(entry.account, entry.currency, entry.amount);
-	const lot = lot_from_priced_entry(record.date, entry, record.line);
+	const lot = lot_from_priced_entry(record.date, entry);
 
 	if (entry.account.lot_method == 'AVG') {
 		merge_avg_lot(entry.account, lot, record.line);
@@ -235,7 +236,7 @@ function apply_priced_purchase(record, entry) {
 	}
 
 	return {
-		[entry.price_currency]: entry.price_amount,
+		[entry.price_currency]: entry.price_kind == 'unit' ? entry.price_amount.times(entry.amount.abs()) : entry.price_amount,
 	};
 }
 
@@ -256,7 +257,7 @@ function apply_priced_sale(record, entry) {
 
 function apply_unpriced_entry(record, entry) {
 	if (entry.amount.lt(0) && available_lot_amount(entry.account.lots[entry.currency] || []).gt(0)) {
-		throw new Error(`${record.line}: selling lots without an explicit total price is not supported yet`);
+		throw new Error(`${record.line}: selling lots without an explicit price is not supported yet`);
 	}
 
 	add_amount(entry.account, entry.currency, entry.amount);
@@ -265,28 +266,21 @@ function apply_unpriced_entry(record, entry) {
 	};
 }
 
-function lot_from_priced_entry(date, entry, line) {
-	const cost = unit_cost_from_priced_entry(entry);
+function lot_from_priced_entry(date, entry) {
+	const cost_amount = entry.price_kind == 'unit' ? entry.price_amount.abs() : entry.price_amount.abs().div(entry.amount.abs());
 
 	return {
 		date: new Date(date),
 		amount: new Big(entry.amount),
 		currency: entry.currency,
-		cost_amount: cost.amount,
-		cost_currency: cost.currency,
-	};
-}
-
-function unit_cost_from_priced_entry(entry) {
-	return {
-		amount: entry.price_amount.abs().div(entry.amount.abs()),
-		currency: entry.price_currency,
+		cost_amount: cost_amount,
+		cost_currency: entry.price_currency,
 	};
 }
 
 function validate_priced_entry(entry, line) {
 	if (entry.price_amount.lt(0)) {
-		throw new Error(`${line}: total prices must be positive`);
+		throw new Error(`${line}: prices must be positive`);
 	}
 	if (entry.amount.eq(0)) {
 		throw new Error(`${line}: priced postings require non-zero units`);

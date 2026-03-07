@@ -67,6 +67,21 @@ test('AVG buys merge into one lot with an updated weighted price', () => {
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].date.toISOString().slice(0, 10), '2001-01-02');
 });
 
+test('unit prices on buys balance using their implied total price', () => {
+	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs
+
+	2001-01-01 "buy"
+		Assets:Etfs 10 DEMOFUND @ 30 EUR
+		Assets:Cash -300 EUR
+	`);
+
+	assert.equal(accounts['Assets:Cash'].EUR.toString(), '-300');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].amount.toString(), '10');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].cost_amount.toString(), '30');
+});
+
 test('AVG sales infer gains from weighted average cost and keep one aggregate lot', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash
@@ -98,6 +113,30 @@ test('AVG sales infer gains from weighted average cost and keep one aggregate lo
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].amount.toString(), '10');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].cost_amount.toString(), '20');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].date.toISOString().slice(0, 10), '2001-01-02');
+});
+
+test('unit prices on sales are accepted and still infer gains from cost basis', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+	2000-01-01 open Income:CapitalGain
+
+	2001-01-01 "buy"
+		Assets:Etfs 10 DEMOFUND @ 10 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "sell"
+		Assets:Etfs -10 DEMOFUND @ 50 EUR
+		Assets:Cash 500 EUR
+		Income:CapitalGain
+	`);
+
+	const sale = statements.filter(statement => statement.type === 'record').at(-1);
+
+	assert.equal(sale.entries[2].amount.toString(), '-400');
+	assert.equal(accounts['Assets:Cash'].EUR.toString(), '400');
+	assert.equal(accounts['Income:CapitalGain'].EUR.toString(), '-400');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND, undefined);
 });
 
 test('FIFO sales consume the oldest lots first', () => {
@@ -183,7 +222,7 @@ test('balance rejects negative total prices', () => {
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(statements), /total prices must be positive/);
+	assertMessage(() => balance(statements), /prices must be positive/);
 });
 
 test('balance rejects priced postings with zero units', () => {
@@ -199,7 +238,7 @@ test('balance rejects priced postings with zero units', () => {
 	assertMessage(() => balance(statements), /priced postings require non-zero units/);
 });
 
-test('balance rejects selling lot-backed commodities without a total price', () => {
+test('balance rejects selling lot-backed commodities without an explicit price', () => {
 	const { statements } = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
@@ -213,7 +252,7 @@ test('balance rejects selling lot-backed commodities without a total price', () 
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(statements), /selling lots without an explicit total price is not supported yet/);
+	assertMessage(() => balance(statements), /selling lots without an explicit price is not supported yet/);
 });
 
 test('balance rejects AVG sales that exceed the available lots', () => {

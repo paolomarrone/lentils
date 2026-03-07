@@ -17,7 +17,7 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 2000-01-01 open Assets:Etfs
 
 2001-01-01 "buy"
-	Assets:Etfs 1 DEMOFUND @@ 10 EUR
+	Assets:Etfs 1 DEMOFUND @ 10 EUR
 	Assets:Cash -10 EUR
 	`.trim());
 
@@ -32,7 +32,7 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 		assert.equal(exit_code, 0);
 		assert.match(printed, /^Statements:/m);
 		assert.match(printed, /"buy"/);
-		assert.match(printed, /1 DEMOFUND @@ 10 EUR/);
+		assert.match(printed, /1 DEMOFUND @ 10 EUR/);
 		assert.match(printed, /^Accounts:/m);
 		assert.match(printed, /Assets:Etfs\s+1 DEMOFUND @ 10 EUR \(2001-01-01\)/);
 	} finally {

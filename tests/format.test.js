@@ -20,6 +20,21 @@ test('formatters print explicit total prices and dated lots', () => {
 	assert.equal(format_account_inventory(accounts['Assets:Etfs']), '10 DEMOFUND @ 30 EUR (2001-04-01)');
 });
 
+test('formatters print explicit unit prices', () => {
+	const { statements } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs
+
+	2001-04-01 "buy etf"
+		Assets:Etfs 10 DEMOFUND @ 30 EUR
+		Assets:Cash -300 EUR
+	`);
+
+	const record = statements.find(statement => statement.type === 'record');
+
+	assert.equal(format_entry(record.entries[0]), '10 DEMOFUND @ 30 EUR');
+});
+
 test('account inventory prints cash balances alongside lots', () => {
 	const { accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash
