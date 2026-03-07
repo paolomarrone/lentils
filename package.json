@@ -1,3 +1,28 @@
 {
-  "type": "module"
+  "name": "lentils",
+  "version": "0.0.1",
+  "description": "Minimal plain text double accounting",
+  "keywords": [
+    "Accounting",
+    "Double-entry",
+    "plain-text"
+  ],
+  "homepage": "https://github.com/paolomarrone/lentils#readme",
+  "bugs": {
+    "url": "https://github.com/paolomarrone/lentils/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/paolomarrone/lentils.git"
+  },
+  "license": "MIT",
+  "author": "Paolo Marrone",
+  "type": "module",
+  "main": "lentils-cli.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  }
 }

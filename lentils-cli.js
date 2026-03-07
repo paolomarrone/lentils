@@ -5,7 +5,7 @@ import path from 'path';
 import { parse, balance } from './lentils.js';
 
 const usage = `
-	Usage: lentils-cli [file] <command>
+	Usage: lentils-cli <command> <file>
 	Commands:
 	  parse   Parse the ledger file and show parsed transactions
 	  balance Compute and display account balances
@@ -13,13 +13,28 @@ const usage = `
 `;
 
 const args = process.argv.slice(2);
+const commands = new Set(['parse', 'balance', 'help']);
+
+if (args.length === 1 && args[0] === 'help') {
+	console.log(usage);
+	process.exit(0);
+}
+
 if (args.length < 2) {
-    console.log(usage);
+	console.log(usage);
 	process.exit(1);
 }
 
-const filePath = args[0];
-const command  = args[1];
+let filePath;
+let command;
+
+if (commands.has(args[0])) {
+	command = args[0];
+	filePath = args[1];
+} else {
+	console.log(usage);
+	process.exit(1);
+}
 
 if (!fs.existsSync(filePath)) {
 	console.error(`Error: File not found: ${filePath}`);
