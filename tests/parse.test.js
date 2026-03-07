@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { parseLedger, assertMessage } from './helpers.js';
+
+test('open accounts default to AVG lot method', () => {
+	const { accounts } = parseLedger(`
+	2000-01-01 open Assets:Etfs
+	`);
+
+	assert.equal(accounts['Assets:Etfs'].lot_method, 'AVG');
+});
+
+test('parse sorts statements by date', () => {
+	const { statements } = parseLedger(`
+	2001-01-03 "third"
+		Assets:Cash 1 EUR
+	2001-01-01 open Assets:Cash
+	2001-01-02 "second"
+		Assets:Cash -1 EUR
+	`);
+
+	assert.equal(statements[0].type, 'open');
+	assert.equal(statements[1].info, '"second"');
+	assert.equal(statements[2].info, '"third"');
+});
+
+test('parse rejects invalid lines', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 nope Assets:Cash
+		`),
+		/Invalid line/
+	);
+});
+
+test('parse rejects entries outside records', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets:Cash
+		Assets:Cash 1 EUR
+		`),
+		/entry for no record/
+	);
+});
+
+test('parse rejects duplicate account openings', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets:Cash
+		2000-01-02 open Assets:Cash
+		`),
+		/account already open/
+	);
+});
+
+test('parse rejects closing an unopened account', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 close Assets:Cash
+		`),
+		/closing invalid account/
+	);
+});
+
+test('parse rejects record entries for unopened accounts', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets:Bank
+		2001-01-01 "x"
+			Assets:Cash 1 EUR
+			Assets:Bank -1 EUR
+		`),
+		/account not open: Assets:Cash/
+	);
+});
+
+test('parse rejects record entries for closed accounts', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets:Cash
+		2000-01-02 close Assets:Cash
+		2001-01-01 "x"
+			Assets:Cash 1 EUR
+		`),
+		/account not open: Assets:Cash/
+	);
+});
+
+test('parse rejects balance assertions on closed accounts', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets:Cash
+		2000-01-02 close Assets:Cash
+		2000-01-03 balance Assets:Cash 0 EUR
+		`),
+		/balancing invalid account/
+	);
+});

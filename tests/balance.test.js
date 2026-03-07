@@ -1,0 +1,268 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { balance } from '../lentils.js';
+import { parseLedger, parseAndBalanceLedger, assertMessage } from './helpers.js';
+
+test('fills a missing posting from the transaction residual', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Equity:Opening
+
+	2001-01-01 "Example opening balance"
+		Equity:Opening -1000 EUR
+		Assets:Cash
+	`);
+
+	const record = statements.find(statement => statement.type === 'record');
+
+	assert.equal(record.entries.length, 2);
+	assert.equal(record.entries[1].account.id, 'Assets:Cash');
+	assert.equal(record.entries[1].amount.toString(), '1000');
+	assert.equal(record.entries[1].currency, 'EUR');
+	assert.equal(accounts['Assets:Cash'].EUR.toString(), '1000');
+});
+
+test('fills a missing posting with one balancing leg per residual currency', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Equity:OpeningBalances
+
+	2001-01-01 "seed cash"
+		Equity:OpeningBalances -100 EUR
+		Equity:OpeningBalances -50 USD
+		Assets:Cash
+	`);
+
+	const record = statements.find(statement => statement.type === 'record');
+
+	assert.equal(record.entries.length, 4);
+	assert.equal(record.entries[2].account.id, 'Assets:Cash');
+	assert.equal(record.entries[2].amount.toString(), '100');
+	assert.equal(record.entries[2].currency, 'EUR');
+	assert.equal(record.entries[3].account.id, 'Assets:Cash');
+	assert.equal(record.entries[3].amount.toString(), '50');
+	assert.equal(record.entries[3].currency, 'USD');
+	assert.equal(accounts['Assets:Cash'].EUR.toString(), '100');
+	assert.equal(accounts['Assets:Cash'].USD.toString(), '50');
+});
+
+test('AVG buys merge into one lot with an updated weighted price', () => {
+	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+
+	2001-01-01 "buy 1"
+		Assets:Etfs 10 DEMOFUND @@ 100.00 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "buy 2"
+		Assets:Etfs 10 DEMOFUND @@ 300.00 EUR
+		Assets:Cash -300 EUR
+	`);
+
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND.length, 1);
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].amount.toString(), '20');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].cost_amount.toString(), '20');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].date.toISOString().slice(0, 10), '2001-01-02');
+});
+
+test('AVG sales infer gains from weighted average cost and keep one aggregate lot', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+	2000-01-01 open Income:CapitalGain
+
+	2001-01-01 "buy 1"
+		Assets:Etfs 10 DEMOFUND @@ 100.00 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "buy 2"
+		Assets:Etfs 10 DEMOFUND @@ 300.00 EUR
+		Assets:Cash -300 EUR
+
+	2001-01-03 "sell"
+		Assets:Etfs -10 DEMOFUND @@ 500.00 EUR
+		Assets:Cash 500 EUR
+		Income:CapitalGain
+	`);
+
+	const sale = statements.filter(statement => statement.type === 'record').at(-1);
+
+	assert.equal(sale.entries[2].account.id, 'Income:CapitalGain');
+	assert.equal(sale.entries[2].amount.toString(), '-300');
+	assert.equal(sale.entries[2].currency, 'EUR');
+	assert.equal(accounts['Assets:Cash'].EUR.toString(), '100');
+	assert.equal(accounts['Income:CapitalGain'].EUR.toString(), '-300');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND.length, 1);
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].amount.toString(), '10');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].cost_amount.toString(), '20');
+	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].date.toISOString().slice(0, 10), '2001-01-02');
+});
+
+test('FIFO sales consume the oldest lots first', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Bonds FIFO
+	2000-01-01 open Income:CapitalGain
+
+	2001-01-01 "buy 1"
+		Assets:Bonds 10 DEMOBOND @@ 100.00 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "buy 2"
+		Assets:Bonds 10 DEMOBOND @@ 300.00 EUR
+		Assets:Cash -300 EUR
+
+	2001-01-03 "sell"
+		Assets:Bonds -10 DEMOBOND @@ 500.00 EUR
+		Assets:Cash 500 EUR
+		Income:CapitalGain
+	`);
+
+	const sale = statements.filter(statement => statement.type === 'record').at(-1);
+
+	assert.equal(sale.entries[2].amount.toString(), '-400');
+	assert.equal(accounts['Assets:Cash'].EUR.toString(), '100');
+	assert.equal(accounts['Income:CapitalGain'].EUR.toString(), '-400');
+	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND.length, 1);
+	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND[0].amount.toString(), '10');
+	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND[0].cost_amount.toString(), '30');
+	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND[0].date.toISOString().slice(0, 10), '2001-01-02');
+});
+
+test('balance rejects records with too many empty entries', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Equity:Opening
+
+	2001-01-01 "Example opening balance"
+		Equity:Opening -1000 EUR
+		Assets:Cash
+		Assets:Cash
+	`);
+
+	assertMessage(() => balance(statements), /too many empty entries/);
+});
+
+test('balance rejects records that do not net to zero', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Equity:Opening
+
+	2001-01-01 "Example opening balance"
+		Equity:Opening -1000 EUR
+		Assets:Cash 999 EUR
+	`);
+
+	assertMessage(() => balance(statements), /doesn't balance to 0/);
+});
+
+test('balance rejects mismatched balance assertions', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Equity:Opening
+
+	2001-01-01 "Example opening balance"
+		Equity:Opening -1000 EUR
+		Assets:Cash 1000 EUR
+
+	2001-01-02 balance Assets:Cash 999 EUR
+	`);
+
+	assertMessage(() => balance(statements), /balance mismatch/);
+});
+
+test('balance rejects negative total prices', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs
+
+	2001-01-01 "buy"
+		Assets:Etfs 1 DEMOFUND @@ -10 EUR
+		Assets:Cash 10 EUR
+	`);
+
+	assertMessage(() => balance(statements), /total prices must be positive/);
+});
+
+test('balance rejects priced postings with zero units', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs
+
+	2001-01-01 "buy"
+		Assets:Etfs 0 DEMOFUND @@ 10 EUR
+		Assets:Cash -10 EUR
+	`);
+
+	assertMessage(() => balance(statements), /priced postings require non-zero units/);
+});
+
+test('balance rejects selling lot-backed commodities without a total price', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs
+
+	2001-01-01 "buy"
+		Assets:Etfs 1 DEMOFUND @@ 10 EUR
+		Assets:Cash -10 EUR
+
+	2001-01-02 "sell"
+		Assets:Etfs -1 DEMOFUND
+		Assets:Cash 10 EUR
+	`);
+
+	assertMessage(() => balance(statements), /selling lots without an explicit total price is not supported yet/);
+});
+
+test('balance rejects AVG sales that exceed the available lots', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+
+	2001-01-01 "buy"
+		Assets:Etfs 1 DEMOFUND @@ 10 EUR
+		Assets:Cash -10 EUR
+
+	2001-01-02 "sell"
+		Assets:Etfs -2 DEMOFUND @@ 20 EUR
+		Assets:Cash 20 EUR
+	`);
+
+	assertMessage(() => balance(statements), /insufficient lots in Assets:Etfs to sell 2 DEMOFUND/);
+});
+
+test('balance rejects FIFO sales that exceed the available lots', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Bonds FIFO
+
+	2001-01-01 "buy"
+		Assets:Bonds 1 DEMOBOND @@ 10 EUR
+		Assets:Cash -10 EUR
+
+	2001-01-02 "sell"
+		Assets:Bonds -2 DEMOBOND @@ 20 EUR
+		Assets:Cash 20 EUR
+	`);
+
+	assertMessage(() => balance(statements), /insufficient lots in Assets:Bonds to sell 2 DEMOBOND/);
+});
+
+test('balance rejects AVG lots priced in different currencies', () => {
+	const { statements } = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+
+	2001-01-01 "buy 1"
+		Assets:Etfs 1 DEMOFUND @@ 10 EUR
+		Assets:Cash -10 EUR
+
+	2001-01-02 "buy 2"
+		Assets:Etfs 1 DEMOFUND @@ 10 USD
+		Assets:Cash -10 USD
+	`);
+
+	assertMessage(() => balance(statements), /cannot average DEMOFUND lots priced in different currencies/);
+});

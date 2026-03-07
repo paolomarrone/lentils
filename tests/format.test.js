@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { format_account_inventory, format_entry } from '../lentils-format.js';
+import { parseAndBalanceLedger } from './helpers.js';
+
+test('formatters print explicit total prices and dated lots', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs
+
+	2001-04-01 "buy etf"
+		Assets:Etfs 10 DEMOFUND @@ 300.00 EUR
+		Assets:Cash -300 EUR
+	`);
+
+	const record = statements.find(statement => statement.type === 'record');
+
+	assert.equal(format_entry(record.entries[0]), '10 DEMOFUND @@ 300 EUR');
+	assert.equal(format_account_inventory(accounts['Assets:Etfs']), '10 DEMOFUND @ 30 EUR (2001-04-01)');
+});
+
+test('account inventory prints cash balances alongside lots', () => {
+	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Broker
+
+	2001-04-01 "seed"
+		Assets:Cash 500 EUR
+		Assets:Broker -500 EUR
+
+	2001-04-02 "buy etf"
+		Assets:Broker 10 DEMOFUND @@ 300.00 EUR
+		Assets:Cash -300 EUR
+	`);
+
+	assert.equal(format_account_inventory(accounts['Assets:Cash']), '200 EUR');
+	assert.equal(format_account_inventory(accounts['Assets:Broker']), '-500 EUR | 10 DEMOFUND @ 30 EUR (2001-04-02)');
+});
