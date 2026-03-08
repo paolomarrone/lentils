@@ -239,13 +239,14 @@ function parse(input) {
 					account: groups.entry_account,
 					amount: groups.entry_amount ? new Big(groups.entry_amount) : undefined,
 					currency: groups.entry_currency,
-					price_kind: groups.entry_price_kind === '@'
-						? 'unit'
-						: groups.entry_price_kind === '@@'
-							? 'total'
-							: undefined,
-					price_amount: groups.entry_price_amount ? new Big(groups.entry_price_amount) : undefined,
-					price_currency: groups.entry_price_currency,
+					cost_amount: groups.entry_price_amount
+						? groups.entry_price_kind === '@@'
+							? new Big(groups.entry_amount).eq(0)
+								? new Big(groups.entry_price_amount)
+								: new Big(groups.entry_price_amount).div(new Big(groups.entry_amount).abs())
+							: new Big(groups.entry_price_amount)
+						: undefined,
+					cost_currency: groups.entry_price_currency,
 				});
 				continue;
 			}
@@ -399,11 +400,17 @@ function balance(ledger) {
 }
 
 function settleEntry(record, entry) {
-	if (!entry.price_kind) {
+	if (!entry.cost_currency) {
 		return postUnpricedEntry(record, entry);
 	}
 
-	validatePricedEntry(entry, record.line);
+	if (entry.cost_amount.lt(0)) {
+		throw new Error(`${record.line}: prices must be positive`);
+	}
+
+	if (entry.amount.eq(0)) {
+		throw new Error(`${record.line}: priced postings require non-zero units`);
+	}
 
 	return entry.amount.gt(0)
 		? postPricedPurchase(record, entry)
@@ -426,9 +433,7 @@ function postPricedPurchase(record, entry) {
 	entry.account.booking.storeLot(entry.account, createLot(record.date, entry), record.line);
 
 	return {
-		[entry.price_currency]: entry.price_kind === 'unit'
-			? entry.price_amount.times(entry.amount.abs())
-			: entry.price_amount,
+		[entry.cost_currency]: entry.cost_amount.times(entry.amount.abs()),
 	};
 }
 
@@ -448,25 +453,13 @@ function postPricedSale(record, entry) {
 	return residual;
 }
 
-function validatePricedEntry(entry, line) {
-	if (entry.price_amount.lt(0)) {
-		throw new Error(`${line}: prices must be positive`);
-	}
-
-	if (entry.amount.eq(0)) {
-		throw new Error(`${line}: priced postings require non-zero units`);
-	}
-}
-
 function createLot(date, entry) {
 	return {
 		date: new Date(date),
 		amount: new Big(entry.amount),
 		currency: entry.currency,
-		cost_amount: entry.price_kind === 'unit'
-			? entry.price_amount.abs()
-			: entry.price_amount.abs().div(entry.amount.abs()),
-		cost_currency: entry.price_currency,
+		cost_amount: entry.cost_amount.abs(),
+		cost_currency: entry.cost_currency,
 	};
 }
 

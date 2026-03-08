@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { format_account_inventory, format_entry } from '../lentils-format.js';
 import { parseAndBalanceLedger, accountById } from './helpers.js';
 
-test('formatters print explicit total prices and dated lots', () => {
+test('formatters print normalized unit prices and dated lots', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
@@ -16,7 +16,7 @@ test('formatters print explicit total prices and dated lots', () => {
 
 	const record = statements.find(statement => statement.type === 'record');
 
-	assert.equal(format_entry(record.entries[0]), '10 DEMOFUND @@ 300 EUR');
+	assert.equal(format_entry(record.entries[0]), '10 DEMOFUND @ 30 EUR');
 	assert.equal(format_account_inventory(accountById(accounts, 'Assets:Etfs')), '10 DEMOFUND @ 30 EUR (2001-04-01)');
 });
 

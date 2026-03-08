@@ -84,7 +84,7 @@ test('parse sorts statements by date', () => {
 	assert.equal(statements[2].info, '"third"');
 });
 
-test('parse distinguishes unit prices from total prices', () => {
+test('parse normalizes prices to per-unit costs', () => {
 	const { statements } = parseLedger(`
 		2000-01-01 open Assets:Cash
 		2000-01-01 open Assets:Etfs
@@ -100,8 +100,10 @@ test('parse distinguishes unit prices from total prices', () => {
 
 	const records = statements.filter(statement => statement.type === 'record');
 
-	assert.equal(records[0].entries[0].price_kind, 'unit');
-	assert.equal(records[1].entries[0].price_kind, 'total');
+	assert.equal(records[0].entries[0].cost_amount.toString(), '10');
+	assert.equal(records[0].entries[0].cost_currency, 'EUR');
+	assert.equal(records[1].entries[0].cost_amount.toString(), '10');
+	assert.equal(records[1].entries[0].cost_currency, 'EUR');
 });
 
 test('parse rejects invalid lines', () => {

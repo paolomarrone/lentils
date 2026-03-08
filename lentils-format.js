@@ -39,9 +39,8 @@ function format_entry(entry) {
 
 	let rendered = format_amount(entry.amount, entry.currency);
 
-	if (entry.price_kind) {
-		const price_operator = entry.price_kind == 'unit' ? '@' : '@@';
-		rendered += ` ${price_operator} ${entry.price_amount.toString()} ${entry.price_currency}`;
+	if (entry.cost_currency) {
+		rendered += ` @ ${entry.cost_amount.toString()} ${entry.cost_currency}`;
 	}
 
 	return rendered;
