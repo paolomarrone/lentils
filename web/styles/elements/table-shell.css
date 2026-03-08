@@ -1,0 +1,31 @@
+.table-shell {
+	display: grid;
+	padding: 0;
+	overflow: hidden;
+}
+
+.table-shell__row {
+	display: grid;
+	grid-template-columns: 10rem minmax(0, 1fr) 14rem;
+	gap: 1rem;
+	padding: 0.95rem 1.15rem;
+	border-top: 1px solid var(--line);
+}
+
+.table-shell__row:first-child {
+	border-top: 0;
+}
+
+.table-shell__row--head {
+	background: rgba(30, 92, 68, 0.07);
+	font-size: 0.84rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+@media (max-width: 960px) {
+	.table-shell__row {
+		grid-template-columns: 1fr;
+	}
+}

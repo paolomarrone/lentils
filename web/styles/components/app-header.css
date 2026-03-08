@@ -1,0 +1,96 @@
+.topbar {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: var(--topbar-height);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0 1.5rem 0 1.25rem;
+	backdrop-filter: blur(14px);
+	background: rgba(244, 239, 228, 0.78);
+	border-bottom: 1px solid var(--line);
+	z-index: 20;
+}
+
+.topbar__brand,
+.topbar__status {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+}
+
+.topbar__mark {
+	width: 2.5rem;
+	height: 2.5rem;
+	display: grid;
+	place-items: center;
+	border-radius: 0.8rem;
+	background: linear-gradient(145deg, #123f30, #2e6e56);
+	color: #f8f5ee;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	box-shadow: var(--shadow);
+}
+
+.topbar__titles h1 {
+	margin: 0;
+	font-size: 1.15rem;
+	font-family: "Iowan Old Style", "Palatino Linotype", serif;
+}
+
+.status-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.55rem 0.8rem;
+	border-radius: 999px;
+	background: rgba(255, 250, 241, 0.95);
+	border: 1px solid var(--line);
+	color: var(--muted);
+}
+
+.status-pill__dot {
+	width: 0.55rem;
+	height: 0.55rem;
+	border-radius: 999px;
+	background: var(--accent);
+	box-shadow: 0 0 0 0.3rem rgba(30, 92, 68, 0.12);
+}
+
+.topbar__action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 0;
+	border-radius: 999px;
+	padding: 0.7rem 1rem;
+	background: var(--accent);
+	color: #f8f5ee;
+	cursor: pointer;
+	position: relative;
+	overflow: hidden;
+}
+
+.topbar__file-input {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+@media (max-width: 960px) {
+	.topbar {
+		padding-right: 1rem;
+	}
+
+	.topbar__status {
+		gap: 0.6rem;
+	}
+
+	.status-pill {
+		display: none;
+	}
+}
