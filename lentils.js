@@ -1,5 +1,110 @@
 import Big from './big.mjs';
 
+const ROOT_ACCOUNT_IDS = ['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities'];
+const DEFAULT_BOOKING_METHOD = 'AVG';
+const BOOKING_METHODS = {
+	AVG: {
+		storeLot(account, lot, line) {
+			account.lots[lot.currency] ??= [];
+			const lots = account.lots[lot.currency];
+
+			if (!lots.length) {
+				lots.push(lot);
+				return;
+			}
+
+			if (lots.length !== 1) {
+				throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
+			}
+
+			const current = lots[0];
+			if (current.cost_currency !== lot.cost_currency) {
+				throw new Error(`${line}: cannot average ${lot.currency} lots priced in different currencies`);
+			}
+
+			const totalAmount = current.amount.plus(lot.amount);
+			const totalCost = current.amount.times(current.cost_amount).plus(
+				lot.amount.times(lot.cost_amount)
+			);
+
+			current.amount = totalAmount;
+			current.cost_amount = totalCost.div(totalAmount);
+			current.date = lot.date;
+		},
+		consumeCostBasis(account, currency, quantity, line) {
+			const lots = account.lots[currency] || [];
+			if (!lots.length || !lots[0].amount.gt(0)) {
+				throw new Error(`${line}: insufficient lots in ${account.id} to sell ${currency}`);
+			}
+
+			if (lots.length !== 1) {
+				throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
+			}
+
+			const lot = lots[0];
+			if (lot.amount.lt(quantity)) {
+				throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
+			}
+
+			const costBasis = {
+				[lot.cost_currency]: quantity.times(lot.cost_amount),
+			};
+
+			lot.amount = lot.amount.minus(quantity);
+			if (lot.amount.eq(0)) {
+				delete account.lots[currency];
+			}
+
+			return costBasis;
+		},
+	},
+	FIFO: {
+		storeLot(account, lot) {
+			account.lots[lot.currency] ??= [];
+			account.lots[lot.currency].push(lot);
+		},
+		consumeCostBasis(account, currency, quantity, line) {
+			const lots = account.lots[currency] || [];
+			if (positiveLotAmount(lots).lt(quantity)) {
+				throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
+			}
+
+			const costBasis = {};
+			let remaining = quantity;
+
+			for (let i = 0; i < lots.length && remaining.gt(0); ) {
+				const lot = lots[i];
+				if (!lot.amount.gt(0)) {
+					lots.splice(i, 1);
+					continue;
+				}
+
+				const consumed = lot.amount.lt(remaining) ? lot.amount : remaining;
+				if (consumed.eq(0)) {
+					i++;
+					continue;
+				}
+
+				addAmount(costBasis, lot.cost_currency, consumed.times(lot.cost_amount));
+				lot.amount = lot.amount.minus(consumed);
+				remaining = remaining.minus(consumed);
+
+				if (lot.amount.eq(0)) {
+					lots.splice(i, 1);
+				} else {
+					i++;
+				}
+			}
+
+			if (!lots.length) {
+				delete account.lots[currency];
+			}
+
+			return costBasis;
+		},
+	},
+};
+
 const grammar = (() => {
 	const date       = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
 	const account    = /\w+(?::\w+)*/.source;
@@ -37,78 +142,86 @@ function parse(input) {
 		const line = lines[i].trim();
 
 		try {
-			if (line == "" || line[0] == ';') {
+			if (line === '' || line[0] === ';') {
 				continue;
 			}
 
 			const match = grammar.exec(line);
 			if (!match) {
-				throw new Error("Invalid line");
+				throw new Error('Invalid line');
 			}
 
-			if (match.groups.option_booking_method) {
+			const { groups } = match;
+
+			if (groups.option_booking_method) {
 				const option = {
-					type: "option",
-					name: "booking_method",
-					value: match.groups.option_booking_method,
-				};
-				if (options.find(opt => opt.name == option.name)) {
-					throw new Error("duplicated option: " + option.name);
+					name: 'booking_method',
+					value: groups.option_booking_method,
+				}
+
+				if (options.some(current => current.name === option.name)) {
+					throw new Error(`duplicated option: ${option.name}`);
 				}
 				options.push(option);
 				continue;
 			}
-			else if (match.groups.open_account) {
+
+			if (groups.open_account) {
 				statement = {
-					type: "open",
-					account: match.groups.open_account,
-					booking_method: match.groups.open_booking_method,
+					type: 'open',
+					account: groups.open_account,
+					booking_method: groups.open_booking_method,
 				};
 			}
-			else if (match.groups.close_account) {
+			else if (groups.close_account) {
 				statement = {
-					type: "close",
-					account: match.groups.close_account,
+					type: 'close',
+					account: groups.close_account,
 				};
 			}
-			else if (match.groups.bal_account) {
+			else if (groups.bal_account) {
 				statement = {
-					type: "balance",
-					account: match.groups.bal_account,
-					amount: new Big(match.groups.bal_amount),
-					currency: match.groups.bal_currency,
+					type: 'balance',
+					account: groups.bal_account,
+					amount: new Big(groups.bal_amount),
+					currency: groups.bal_currency,
 				};
 			}
-			else if (match.groups.record_info) {
+			else if (groups.record_info) {
 				statement = {
-					type: "record",
-					info: match.groups.record_info,
-					tags: match.groups.record_tags,
+					type: 'record',
+					info: groups.record_info,
+					tags: groups.record_tags,
 					entries: [],
 				};
 			}
-			else if (match.groups.entry_account) {
-				if (statement?.type != "record") {
-					throw new Error("entry for no record");
+
+			else if (groups.entry_account) {
+				if (statement?.type !== 'record') {
+					throw new Error('entry for no record');
 				}
 
 				statement.entries.push({
-					account: match.groups.entry_account,
-					amount: match.groups.entry_amount ? new Big(match.groups.entry_amount) : undefined,
-					currency: match.groups.entry_currency,
-					price_kind: match.groups.entry_price_kind == '@' ? 'unit' : match.groups.entry_price_kind == '@@' ? 'total' : undefined,
-					price_amount: match.groups.entry_price_amount ? new Big(match.groups.entry_price_amount) : undefined,
-					price_currency: match.groups.entry_price_currency,
+					account: groups.entry_account,
+					amount: groups.entry_amount ? new Big(groups.entry_amount) : undefined,
+					currency: groups.entry_currency,
+					price_kind: groups.entry_price_kind === '@'
+						? 'unit'
+						: groups.entry_price_kind === '@@'
+							? 'total'
+							: undefined,
+					price_amount: groups.entry_price_amount ? new Big(groups.entry_price_amount) : undefined,
+					price_currency: groups.entry_price_currency,
 				});
 				continue;
 			}
 			else {
-				throw new Error("invalid line");
+				throw new Error('invalid line');
 			}
 
 			statement.line = i + 1;
-			if (match.groups.date) {
-				statement.date = new Date(match.groups.date);
+			if (groups.date) {
+				statement.date = new Date(groups.date);
 			}
 			statements.push(statement);
 		} catch (error) {
@@ -116,22 +229,26 @@ function parse(input) {
 		}
 	}
 
-	statements.sort((left, right) => {
-		return left.date - right.date || left.line - right.line;
-	});
+	statements.sort((left, right) => left.date - right.date || left.line - right.line);
 
 	return {
 		statements,
-		accounts: bind_accounts(options, statements),
+		accounts: bindAccounts(options, statements),
 		options,
 	};
 }
 
-function make_account(id, booking_method, parent) {
+function createAccount(id, bookingMethod, parent) {
+	const booking = BOOKING_METHODS[bookingMethod];
+	if (!booking) {
+		throw new Error(`unsupported booking method: ${bookingMethod}`);
+	}
+
 	return {
-		id: id,
-		booking_method: booking_method,
-		parent: parent,
+		id,
+		booking_method: bookingMethod,
+		booking,
+		parent,
 		children: [],
 		open: true,
 		currencies: {},
@@ -140,104 +257,109 @@ function make_account(id, booking_method, parent) {
 	};
 }
 
-function bind_accounts(options, statements) {
-	const default_booking_method = options.find(option => option.name == 'booking_method')?.value || 'AVG';
-	const accounts = Object.fromEntries(
-		['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities']
-			.map(id => [id, make_account(id, default_booking_method)])
+function bindAccounts(options, statements) {
+	const defaultBookingMethod = options.find(option => option.name === 'booking_method')?.value || DEFAULT_BOOKING_METHOD;
+	const accountsById = Object.fromEntries(
+		ROOT_ACCOUNT_IDS.map(id => [id, createAccount(id, defaultBookingMethod)])
 	);
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
 
 		switch (statement.type) {
-		case "open": {
+		case 'open': {
 			const id = statement.account;
-			if (accounts[id]?.open) {
+			if (accountsById[id]?.open) {
 				throw new Error(`${statement.line}: ${id} account already open`);
 			}
-			const parent = accounts[id.split(':').slice(0, -1).join(':')];
+
+			const parent = accountsById[id.split(':').slice(0, -1).join(':')];
 			if (!parent?.open) {
 				throw new Error(`${statement.line}: ${id} opening an orphan account`);
 			}
-			const account = make_account(id, statement.booking_method ?? parent.booking_method, parent);
-			accounts[id] = account;
+
+			const account = createAccount(id, statement.booking_method ?? parent.booking_method, parent);
+			accountsById[id] = account;
 			statement.account = account;
 			parent.children.push(account);
 			break;
 		}
-		case "close": {
-			if (!accounts[statement.account]?.open) {
+		case 'close': {
+			const account = accountsById[statement.account];
+			if (!account?.open) {
 				throw new Error(`${statement.line}: ${statement.account} closing invalid account`);
 			}
-			if (accounts[statement.account].children.some(child => child.open)) {
+
+			if (account.children.some(child => child.open)) {
 				throw new Error(`${statement.line}: ${statement.account} closing an account with opened sub-accounts`);
-			} 
-			accounts[statement.account].open = false;
-			statement.account = accounts[statement.account];
+			}
+
+			account.open = false;
+			statement.account = account;
 			break;
 		}
-		case "balance": {
-			if (!accounts[statement.account]?.open) {
+		case 'balance': {
+			const account = accountsById[statement.account];
+			if (!account?.open) {
 				throw new Error(`${statement.line}: ${statement.account} balancing invalid account`);
 			}
-			statement.account = accounts[statement.account];
+
+			statement.account = account;
 			break;
 		}
-		case "record": {
+		case 'record':
 			for (let e = 0; e < statement.entries.length; e++) {
 				const entry = statement.entries[e];
-				if (!accounts[entry.account]?.open) {
+				const account = accountsById[entry.account];
+
+				if (!account?.open) {
 					throw new Error(`${statement.line}: account not open: ${entry.account}`);
 				}
-				entry.account = accounts[entry.account];
+
+				entry.account = account;
 			}
 			break;
 		}
+	}
+
+	const accounts = Object.values(accountsById);
+	recomputeRollups(accounts);
+	return accounts;
+}
+
+function recomputeRollups(accounts) {
+	function collectAccountInventory(target, account) {
+		accumulateAmounts(target.currencies, account.currencies);
+		for (const commodity in account.lots) {
+			target.lots[commodity] ??= [];
+			target.lots[commodity].push(...account.lots[commodity]);
+		}
+
+		for (let i = 0; i < account.children.length; i++) {
+			collectAccountInventory(target, account.children[i]);
 		}
 	}
 
-	const bound_accounts = Object.values(accounts);
+	function refreshRollup(account) {
+		if (!account.children.length) {
+			account.rolled = undefined;
+			return;
+		}
 
-	root_accounts(bound_accounts).forEach(update_rollup);
-	return bound_accounts;
-}
+		const rolled = {
+			currencies: {},
+			lots: {},
+		};
 
-function root_accounts(accounts) {
-	return accounts.filter(account => !account.parent);
-}
+		for (let i = 0; i < account.children.length; i++) {
+			refreshRollup(account.children[i]);
+		}
 
-function update_rollup(account) {
-	if (!account.children.length) {
-		account.rolled = undefined;
-		return;
+		collectAccountInventory(rolled, account);
+		account.rolled = rolled;
 	}
 
-	account.rolled = {
-		currencies: {},
-		lots: {},
-	};
-
-	for (let i = 0; i < account.children.length; i++) {
-		update_rollup(account.children[i]);
-	}
-
-	accumulate_account_rollup(account.rolled, account);
-}
-
-function accumulate_account_rollup(target, account) {
-	for (const currency in account.currencies) {
-		add_amount_by_currency(target.currencies, currency, account.currencies[currency]);
-	}
-
-	for (const commodity in account.lots) {
-		target.lots[commodity] ??= [];
-		target.lots[commodity].push(...account.lots[commodity]);
-	}
-
-	for (let i = 0; i < account.children.length; i++) {
-		accumulate_account_rollup(target, account.children[i]);
-	}
+	accounts.filter(account => !account.parent).forEach(refreshRollup);
 }
 
 function balance(ledger) {
@@ -246,277 +368,171 @@ function balance(ledger) {
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
 
-		if (statement.type == "record") {
-			balance_record(statement);
-		}
-		else if (statement.type == "balance") {
-			const current_balance = statement.account.currencies[statement.currency] || new Big(0);
-			if (!current_balance.eq(statement.amount)) {
-				throw new Error(`${statement.line}: balance mismatch. Cur = ${current_balance.toString()} while ${statement.amount.toString()} was expected`);
+		if (statement.type === 'record') {
+			const residuals = {};
+			let balancingEntry;
+
+			for (let e = 0; e < statement.entries.length; e++) {
+				const entry = statement.entries[e];
+				if (entry.currency) {
+					accumulateAmounts(residuals, settleEntry(statement, entry));
+					continue;
+				}
+
+				if (balancingEntry) {
+					throw new Error(`${statement.line}: too many empty entries`);
+				}
+
+				balancingEntry = entry;
+			}
+
+			if (balancingEntry) {
+				expandBalancingEntry(statement, balancingEntry, residuals);
+			}
+
+			assertNoResiduals(statement, residuals);
+		} else if (statement.type === 'balance') {
+			const current = statement.account.currencies[statement.currency] || new Big(0);
+			if (!current.eq(statement.amount)) {
+				throw new Error(`${statement.line}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
 			}
 		}
 	}
 
-	root_accounts(accounts).forEach(update_rollup);
+	recomputeRollups(accounts);
 }
 
-function balance_record(record) {
-	const residuals = {};
-	let empty_entry;
-
-	for (let e = 0; e < record.entries.length; e++) {
-		const entry = record.entries[e];
-
-		if (!entry.currency) {
-			if (empty_entry) {
-				throw new Error(`${record.line}: too many empty entries`);
-			}
-			empty_entry = entry;
-			continue;
-		}
-
-		merge_amounts_by_currency(residuals, apply_record_entry(record, entry));
+function settleEntry(record, entry) {
+	if (!entry.price_kind) {
+		return postUnpricedEntry(record, entry);
 	}
 
-	if (empty_entry) {
-		fill_balancing_entry(record, empty_entry, residuals);
-	}
+	validatePricedEntry(entry, record.line);
 
-	const non_zero_residuals = [];
-
-	for (const currency in residuals) {
-		if (!residuals[currency].eq(0)) {
-			non_zero_residuals.push(`${residuals[currency].toString()} ${currency}`);
-		}
-	}
-
-	if (non_zero_residuals.length) {
-		throw new Error(`${record.line}: doesn't balance to 0 (${non_zero_residuals.join(', ')})`);
-	}
+	return entry.amount.gt(0)
+		? postPricedPurchase(record, entry)
+		: postPricedSale(record, entry);
 }
 
-function apply_record_entry(record, entry) {
-	if (entry.price_kind) {
-		validate_priced_entry(entry, record.line);
-		if (entry.amount.gt(0)) {
-			return apply_priced_purchase(record, entry);
-		}
-
-		return apply_priced_sale(record, entry);
-	}
-
-	return apply_unpriced_entry(record, entry);
-}
-
-function apply_priced_purchase(record, entry) {
-	add_account_currency(entry.account, entry.currency, entry.amount);
-	const lot = lot_from_priced_entry(record.date, entry);
-
-	if (entry.account.booking_method == 'AVG') {
-		merge_avg_lot(entry.account, lot, record.line);
-	} else {
-		entry.account.lots[lot.currency] ??= [];
-		entry.account.lots[lot.currency].push(lot);
-	}
-
-	return {
-		[entry.price_currency]: entry.price_kind == 'unit' ? entry.price_amount.times(entry.amount.abs()) : entry.price_amount,
-	};
-}
-
-function apply_priced_sale(record, entry) {
-	const quantity = entry.amount.abs();
-	const cost_basis_by_currency = entry.account.booking_method == 'FIFO'
-		? consume_fifo_lots(entry.account, entry.currency, quantity, record.line)
-		: consume_avg_lot(entry.account, entry.currency, quantity, record.line);
-
-	add_account_currency(entry.account, entry.currency, entry.amount);
-
-	for (const currency in cost_basis_by_currency) {
-		cost_basis_by_currency[currency] = cost_basis_by_currency[currency].times(-1);
-	}
-
-	return cost_basis_by_currency;
-}
-
-function apply_unpriced_entry(record, entry) {
-	if (entry.amount.lt(0) && available_lot_amount(entry.account.lots[entry.currency] || []).gt(0)) {
+function postUnpricedEntry(record, entry) {
+	if (entry.amount.lt(0) && positiveLotAmount(entry.account.lots[entry.currency] || []).gt(0)) {
 		throw new Error(`${record.line}: selling lots without an explicit price is not supported yet`);
 	}
 
-	add_account_currency(entry.account, entry.currency, entry.amount);
+	addAmount(entry.account.currencies, entry.currency, entry.amount);
 	return {
 		[entry.currency]: entry.amount,
 	};
 }
 
-function lot_from_priced_entry(date, entry) {
-	const cost_amount = entry.price_kind == 'unit' ? entry.price_amount.abs() : entry.price_amount.abs().div(entry.amount.abs());
+function postPricedPurchase(record, entry) {
+	addAmount(entry.account.currencies, entry.currency, entry.amount);
+	entry.account.booking.storeLot(entry.account, createLot(record.date, entry), record.line);
 
 	return {
-		date: new Date(date),
-		amount: new Big(entry.amount),
-		currency: entry.currency,
-		cost_amount: cost_amount,
-		cost_currency: entry.price_currency,
+		[entry.price_currency]: entry.price_kind === 'unit'
+			? entry.price_amount.times(entry.amount.abs())
+			: entry.price_amount,
 	};
 }
 
-function validate_priced_entry(entry, line) {
+function postPricedSale(record, entry) {
+	const costBasis = entry.account.booking.consumeCostBasis(
+		entry.account,
+		entry.currency,
+		entry.amount.abs(),
+		record.line
+	);
+	addAmount(entry.account.currencies, entry.currency, entry.amount);
+
+	const residual = {};
+	for (const currency in costBasis) {
+		residual[currency] = costBasis[currency].times(-1);
+	}
+	return residual;
+}
+
+function validatePricedEntry(entry, line) {
 	if (entry.price_amount.lt(0)) {
 		throw new Error(`${line}: prices must be positive`);
 	}
+
 	if (entry.amount.eq(0)) {
 		throw new Error(`${line}: priced postings require non-zero units`);
 	}
 }
 
-function consume_fifo_lots(account, currency, quantity, line) {
-	const lots = account.lots[currency] || [];
-	const available = available_lot_amount(lots);
-
-	if (available.lt(quantity)) {
-		throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
-	}
-
-	let remaining = quantity;
-	const cost_by_currency = {};
-
-	for (let i = 0; i < lots.length && remaining.gt(0); ) {
-		const lot = lots[i];
-		if (!lot.amount.gt(0)) {
-			lots.splice(i, 1);
-			continue;
-		}
-
-		const amount = lot.amount.lt(remaining) ? lot.amount : remaining;
-
-		if (amount.eq(0)) {
-			i++;
-			continue;
-		}
-
-		add_amount_by_currency(cost_by_currency, lot.cost_currency, amount.times(lot.cost_amount));
-		lot.amount = lot.amount.minus(amount);
-		remaining = remaining.minus(amount);
-
-		if (lot.amount.eq(0)) {
-			lots.splice(i, 1);
-		} else {
-			i++;
-		}
-	}
-
-	if (!lots.length) {
-		delete account.lots[currency];
-	}
-
-	return cost_by_currency;
+function createLot(date, entry) {
+	return {
+		date: new Date(date),
+		amount: new Big(entry.amount),
+		currency: entry.currency,
+		cost_amount: entry.price_kind === 'unit'
+			? entry.price_amount.abs()
+			: entry.price_amount.abs().div(entry.amount.abs()),
+		cost_currency: entry.price_currency,
+	};
 }
 
-function consume_avg_lot(account, currency, quantity, line) {
-	const lots = account.lots[currency] || [];
-	const cost_by_currency = {};
-
-	if (!lots.length || !lots[0].amount.gt(0)) {
-		throw new Error(`${line}: insufficient lots in ${account.id} to sell ${currency}`);
-	}
-
-	if (lots.length != 1) {
-		throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
-	}
-
-	const lot = lots[0];
-
-	if (lot.amount.lt(quantity)) {
-		throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
-	}
-
-	add_amount_by_currency(cost_by_currency, lot.cost_currency, quantity.times(lot.cost_amount));
-	lot.amount = lot.amount.minus(quantity);
-	if (lot.amount.eq(0)) {
-		delete account.lots[currency];
-	}
-	return cost_by_currency;
-}
-
-function available_lot_amount(lots) {
+function positiveLotAmount(lots) {
 	let total = new Big(0);
 
 	for (let i = 0; i < lots.length; i++) {
 		if (!lots[i].amount.gt(0)) {
 			continue;
 		}
+
 		total = total.plus(lots[i].amount);
 	}
 
 	return total;
 }
 
-function fill_balancing_entry(record, empty_entry, residuals) {
-	const fillings = [];
+function expandBalancingEntry(record, emptyEntry, residuals) {
+	const entries = [];
 
 	for (const currency in residuals) {
 		if (residuals[currency].eq(0)) {
 			continue;
 		}
 
-		fillings.push({
-			account: empty_entry.account,
+		entries.push({
+			account: emptyEntry.account,
 			amount: residuals[currency].times(-1),
-			currency: currency,
+			currency,
 		});
 	}
 
-	const index = record.entries.indexOf(empty_entry);
-	record.entries.splice(index, 1, ...fillings);
+	const index = record.entries.indexOf(emptyEntry);
+	record.entries.splice(index, 1, ...entries);
 
-	for (let i = 0; i < fillings.length; i++) {
-		merge_amounts_by_currency(residuals, apply_unpriced_entry(record, fillings[i]));
+	for (let i = 0; i < entries.length; i++) {
+		accumulateAmounts(residuals, postUnpricedEntry(record, entries[i]));
 	}
 }
 
-function merge_avg_lot(account, lot, line) {
-	account.lots[lot.currency] ??= [];
-	const lots = account.lots[lot.currency];
+function assertNoResiduals(record, residuals) {
+	const remaining = [];
 
-	if (!lots.length) {
-		lots.push(lot);
-		return;
+	for (const currency in residuals) {
+		if (!residuals[currency].eq(0)) {
+			remaining.push(`${residuals[currency].toString()} ${currency}`);
+		}
 	}
 
-	if (lots.length != 1) {
-		throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
+	if (remaining.length) {
+		throw new Error(`${record.line}: doesn't balance to 0 (${remaining.join(', ')})`);
 	}
-
-	const current = lots[0];
-
-	if (current.cost_currency != lot.cost_currency) {
-		throw new Error(`${line}: cannot average ${lot.currency} lots priced in different currencies`);
-	}
-
-	const total_amount = current.amount.plus(lot.amount);
-	const total_cost = current.amount.times(current.cost_amount).plus(
-		lot.amount.times(lot.cost_amount)
-	);
-
-	current.amount = total_amount;
-	current.cost_amount = total_cost.div(total_amount);
-	current.date = lot.date;
 }
 
-function add_account_currency(account, currency, amount) {
-	add_amount_by_currency(account.currencies, currency, amount);
-}
-
-function add_amount_by_currency(target, currency, amount) {
+function addAmount(target, currency, amount) {
 	target[currency] ??= new Big(0);
 	target[currency] = target[currency].plus(amount);
 }
 
-function merge_amounts_by_currency(target, source) {
+function accumulateAmounts(target, source) {
 	for (const currency in source) {
-		add_amount_by_currency(target, currency, source[currency]);
+		addAmount(target, currency, source[currency]);
 	}
 }
 
