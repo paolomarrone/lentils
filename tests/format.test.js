@@ -55,7 +55,6 @@ test('account inventory prints cash balances alongside lots', () => {
 
 test('rolled-up account inventory includes descendant balances and lots', () => {
 	const { accounts } = parseAndBalanceLedger(`
-	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Broker
 
@@ -71,16 +70,14 @@ test('rolled-up account inventory includes descendant balances and lots', () => 
 	assert.equal(format_account_inventory(accounts['Assets'].rolled), '-300 EUR | 10 DEMOFUND @ 30 EUR (2001-04-02)');
 	assert.equal(accounts['Assets:Cash'].rolled, undefined);
 	assert.deepEqual(
-		accounts['Assets'].children.map(account => account.id),
+		accounts['Assets'].children.map(account => account.id).sort(),
 		['Assets:Broker', 'Assets:Cash']
 	);
 });
 
 test('rolled-up inventories are updated for every root touched by a record', () => {
 	const { accounts } = parseAndBalanceLedger(`
-	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
-	2000-01-01 open Income
 	2000-01-01 open Income:Salary
 
 	2001-04-01 "salary"

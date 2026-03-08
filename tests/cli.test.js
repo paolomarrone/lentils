@@ -14,7 +14,6 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 
 	writeFileSync(ledgerPath, `
 option "booking_method" "FIFO"
-2000-01-01 open Assets
 2000-01-01 open Assets:Cash
 2000-01-01 open Assets:Etfs
 

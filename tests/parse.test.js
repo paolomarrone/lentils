@@ -13,15 +13,16 @@ test('open accounts default to the AVG booking method', () => {
 });
 
 test('global booking_method option applies to accounts without an explicit override', () => {
-	const { statements, accounts } = parseLedger(`
+	const { options, accounts } = parseLedger(`
 		option "booking_method" "FIFO"
 		2000-01-01 open Assets:Etfs
 		2000-01-01 open Assets:Bonds AVG
 		`);
 
-	assert.equal(statements[0].type, 'option');
-	assert.equal(statements[0].name, 'booking_method');
-	assert.equal(statements[0].value, 'FIFO');
+	assert.equal(options[0].type, 'option');
+	assert.equal(options[0].name, 'booking_method');
+	assert.equal(options[0].value, 'FIFO');
+	assert.equal(accounts['Assets'].booking_method, 'FIFO');
 	assert.equal(accounts['Assets:Etfs'].booking_method, 'FIFO');
 	assert.equal(accounts['Assets:Bonds'].booking_method, 'AVG');
 });
@@ -46,13 +47,15 @@ test('accounts are linked into a parent-child tree', () => {
 test('subaccounts inherit booking_method from the nearest ancestor account', () => {
 	const { accounts } = parseLedger(`
 		option "booking_method" "AVG"
-		2000-01-01 open Assets FIFO
+		2000-01-01 open Assets:Investments FIFO
 		2000-01-01 open Assets:Investments:Etfs
 		2000-01-01 open Assets:Investments:Bonds AVG
 		`);
 
-	assert.equal(accounts['Assets'].booking_method, 'FIFO');
-	assert.equal(accounts['Assets:Investments:Etfs'].parent, accounts['Assets']);
+	assert.equal(accounts['Assets'].booking_method, 'AVG');
+	assert.equal(accounts['Assets:Investments'].parent, accounts['Assets']);
+	assert.equal(accounts['Assets:Investments'].booking_method, 'FIFO');
+	assert.equal(accounts['Assets:Investments:Etfs'].parent, accounts['Assets:Investments']);
 	assert.equal(accounts['Assets:Investments:Etfs'].booking_method, 'FIFO');
 	assert.equal(accounts['Assets:Investments:Bonds'].booking_method, 'AVG');
 });
@@ -64,7 +67,7 @@ test('parse rejects a second booking_method option', () => {
 		option "booking_method" "FIFO"
 		2000-01-01 open Assets:Etfs
 		`),
-		/booking_method option already set/
+		/duplicated option: booking_method/
 	);
 });
 
@@ -128,6 +131,24 @@ test('parse rejects duplicate account openings', () => {
 		2000-01-02 open Assets:Cash
 		`),
 		/account already open/
+	);
+});
+
+test('parse rejects reopening a built-in root account', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets
+		`),
+		/Assets account already open/
+	);
+});
+
+test('parse rejects opening an orphan account', () => {
+	assertMessage(
+		() => parseLedger(`
+		2000-01-01 open Assets:Investments:Etfs
+		`),
+		/opening an orphan account/
 	);
 });
 

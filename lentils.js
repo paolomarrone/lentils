@@ -139,7 +139,7 @@ function Account(id, booking_method, parent, children, open, currencies, lots, r
 }
 
 function parse_accounts(options, statements) {
-	let default_booking_method = options.booking_method || 'AVG';
+	let default_booking_method = options.find(option => option.name == 'booking_method')?.value || 'AVG';
 
 	const accounts = {
 		"Assets":      new Account("Assets", default_booking_method),
@@ -162,7 +162,7 @@ function parse_accounts(options, statements) {
 			if (!parent?.open) {
 				throw new Error(`${statement.line}: ${id} opening an orphan account`);
 			}
-			const account = new Account(id, statement.booking_method || default_booking_method, parent);
+			const account = new Account(id, statement.booking_method ?? parent.booking_method ?? default_booking_method, parent);
 			accounts[id] = account;
 			statement.account = accounts[id];
 			parent.children.push(account);
@@ -172,7 +172,7 @@ function parse_accounts(options, statements) {
 			if (!accounts[statement.account]?.open) {
 				throw new Error(`${statement.line}: ${statement.account} closing invalid account`);
 			}
-			if (!accounts[statement.account]?.children.any(c => c.open)) {
+			if (accounts[statement.account].children.some(child => child.open)) {
 				throw new Error(`${statement.line}: ${statement.account} closing an account with opened sub-accounts`);
 			} 
 			accounts[statement.account].open = false;
@@ -199,7 +199,6 @@ function parse_accounts(options, statements) {
 		}
 	}
 
-	apply_booking_method_inheritance(accounts, default_booking_method);
 	const opened_accounts = Object.values(accounts);
 
 	for (let i = 0; i < opened_accounts.length; i++) {
@@ -209,24 +208,6 @@ function parse_accounts(options, statements) {
 	}
 
 	return accounts;
-}
-
-function apply_booking_method_inheritance(accounts, default_booking_method) {
-	const opened_accounts = Object.values(accounts);
-
-	for (let i = 0; i < opened_accounts.length; i++) {
-		if (!opened_accounts[i].parent) {
-			propagate_booking_method(opened_accounts[i], default_booking_method);
-		}
-	}
-}
-
-function propagate_booking_method(account, inherited_booking_method) {
-	account.booking_method = account.booking_method || inherited_booking_method;
-
-	for (let i = 0; i < account.children.length; i++) {
-		propagate_booking_method(account.children[i], account.booking_method);
-	}
 }
 
 function update_parent_rollups(account) {

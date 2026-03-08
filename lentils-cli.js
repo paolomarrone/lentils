@@ -44,11 +44,11 @@ function run(args, io = {}) {
 		const { statements, accounts, options } = parse(input);
 
 		if (command === 'parse') {
-			print_statements(statements, log);
+			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		} else if (command === 'balance') {
 			balance(statements);
-			print_statements(statements, log);
+			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		}
 	} catch (caught_error) {
@@ -67,14 +67,15 @@ if (is_main_module()) {
 	process.exit(run(process.argv.slice(2)));
 }
 
-function print_statements(statements, log = console.log) {
+function print_statements(options, statements, log = console.log) {
 	log("Statements: ");
+	for (let o = 0; o < options.length; o++) {
+		log(`OPTION "${options[o].name}" "${options[o].value}"`);
+	}
 	for (let s = 0; s < statements.length; s++) {
 		const st = statements[s];
 
-		if (st.type == 'option') {
-			log(`${st.type.toUpperCase()} "${st.name}" "${st.value}"`);
-		} else if (st.type == 'open') {
+		if (st.type == 'open') {
 			const booking_method = st.booking_method ? ` ${st.booking_method}` : '';
 			log(st.date, `${st.type.toUpperCase()} ${st.account.id}${booking_method}`);
 		} else if (st.type == 'close') {
