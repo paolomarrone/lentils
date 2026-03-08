@@ -209,10 +209,6 @@ function parse_accounts(options, statements) {
 }
 
 function update_rollup(account) {
-	for (let i = 0; i < account.children.length; i++) {
-		update_rollup(account.children[i]);
-	}
-
 	if (!account.children.length) {
 		account.rolled = undefined;
 		return;
@@ -222,6 +218,11 @@ function update_rollup(account) {
 		currencies: {},
 		lots: {},
 	};
+
+	for (let i = 0; i < account.children.length; i++) {
+		update_rollup(account.children[i]);
+	}
+
 	accumulate_account_rollup(account.rolled, account);
 }
 
