@@ -8,8 +8,14 @@ function parseLedger(input) {
 
 function parseAndBalanceLedger(input) {
 	const parsed = parseLedger(input);
-	balance(parsed.statements);
+	balance(parsed.statements, parsed.accounts);
 	return parsed;
+}
+
+function accountById(accounts, id) {
+	const account = accounts.find(account => account.id == id);
+	assert.ok(account, `missing account: ${id}`);
+	return account;
 }
 
 function assertMessage(fn, pattern) {
@@ -19,4 +25,4 @@ function assertMessage(fn, pattern) {
 	});
 }
 
-export { parseLedger, parseAndBalanceLedger, assertMessage };
+export { parseLedger, parseAndBalanceLedger, accountById, assertMessage };

@@ -47,7 +47,7 @@ function run(args, io = {}) {
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		} else if (command === 'balance') {
-			balance(statements);
+			balance(statements, accounts);
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		}
@@ -99,11 +99,10 @@ function print_statements(options, statements, log = console.log) {
 
 function print_accounts(accounts, log = console.log) {
 	log('Accounts:');
-	for (let a in accounts) {
-		const account = accounts[a];
+	accounts.forEach(account => {
 		const inventory = format_account_inventory(account.rolled ?? account);
 		log(account.id.padEnd(35, ' '), inventory);
-	}
+	});
 }
 
 export { run };

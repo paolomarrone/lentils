@@ -141,7 +141,7 @@ function Account(id, booking_method, parent, children, open, currencies, lots, r
 function parse_accounts(options, statements) {
 	let default_booking_method = options.find(option => option.name == 'booking_method')?.value || 'AVG';
 
-	const accounts = {
+	let accounts = {
 		"Assets":      new Account("Assets", default_booking_method),
 		"Equity":      new Account("Equity", default_booking_method),
 		"Income":      new Account("Income", default_booking_method),
@@ -199,20 +199,18 @@ function parse_accounts(options, statements) {
 		}
 	}
 
-	const opened_accounts = Object.values(accounts);
+	accounts = Object.values(accounts);
 
-	for (let i = 0; i < opened_accounts.length; i++) {
-		if (!opened_accounts[i].parent) {
-			update_parent_rollups(opened_accounts[i]);
-		}
-	}
+	accounts.filter(account => !account.parent).forEach(account => {
+		update_rollup(account);
+	});
 
 	return accounts;
 }
 
-function update_parent_rollups(account) {
+function update_rollup(account) {
 	for (let i = 0; i < account.children.length; i++) {
-		update_parent_rollups(account.children[i]);
+		update_rollup(account.children[i]);
 	}
 
 	if (!account.children.length) {
@@ -242,7 +240,7 @@ function accumulate_account_rollup(target, account) {
 	}
 }
 
-function balance(statements) {
+function balance(statements, accounts) {
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
 
@@ -257,51 +255,9 @@ function balance(statements) {
 		}
 	}
 
-	const root_accounts = [];
-	const seen_root_accounts = new Set();
-
-	for (let i = 0; i < statements.length; i++) {
-		const statement = statements[i];
-
-		if (statement.type == 'option') {
-			continue;
-		}
-
-		if (statement.type == 'record') {
-			for (let e = 0; e < statement.entries.length; e++) {
-				let account = statement.entries[e].account;
-
-				while (account.parent) {
-					account = account.parent;
-				}
-
-				if (seen_root_accounts.has(account)) {
-					continue;
-				}
-
-				seen_root_accounts.add(account);
-				root_accounts.push(account);
-			}
-			continue;
-		}
-
-		let account = statement.account;
-
-		while (account.parent) {
-			account = account.parent;
-		}
-
-		if (seen_root_accounts.has(account)) {
-			continue;
-		}
-
-		seen_root_accounts.add(account);
-		root_accounts.push(account);
-	}
-
-	for (let i = 0; i < root_accounts.length; i++) {
-		update_parent_rollups(root_accounts[i]);
-	}
+	accounts.filter(account => !account.parent).forEach(account => {
+		update_rollup(account);
+	});
 }
 
 function balance_record(record) {
