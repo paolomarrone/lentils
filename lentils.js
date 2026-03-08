@@ -2,107 +2,141 @@ import Big from './big.mjs';
 
 const ROOT_ACCOUNT_IDS = ['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities'];
 const DEFAULT_BOOKING_METHOD = 'AVG';
+const Booking = {
+	lots(account, currency) {
+		return account.lots[currency] || [];
+	},
+
+	ensureLotBucket(account, currency) {
+		account.lots[currency] ??= [];
+		return account.lots[currency];
+	},
+
+	clearLotBucket(account, currency, lots) {
+		if (!lots.length) {
+			delete account.lots[currency];
+		}
+	},
+
+	availableLotAmount(lots) {
+		let total = new Big(0);
+
+		for (let i = 0; i < lots.length; i++) {
+			if (!lots[i].amount.gt(0)) {
+				continue;
+			}
+
+			total = total.plus(lots[i].amount);
+		}
+
+		return total;
+	},
+
+	validateUnpricedReduction(account, currency, line) {
+		if (this.availableLotAmount(this.lots(account, currency)).gt(0)) {
+			throw new Error(`${line}: selling lots without an explicit price is not supported yet`);
+		}
+	},
+};
+
+const AVGBooking = Object.create(Booking);
+AVGBooking.storeLot = function(account, lot, line) {
+	const lots = this.ensureLotBucket(account, lot.currency);
+
+	if (!lots.length) {
+		lots.push(lot);
+		return;
+	}
+
+	if (lots.length !== 1) {
+		throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
+	}
+
+	const current = lots[0];
+	if (current.cost_currency !== lot.cost_currency) {
+		throw new Error(`${line}: cannot average ${lot.currency} lots priced in different currencies`);
+	}
+
+	const totalAmount = current.amount.plus(lot.amount);
+	const totalCost = current.amount.times(current.cost_amount).plus(
+		lot.amount.times(lot.cost_amount)
+	);
+
+	current.amount = totalAmount;
+	current.cost_amount = totalCost.div(totalAmount);
+	current.date = lot.date;
+};
+AVGBooking.consumeCostBasis = function(account, currency, quantity, line) {
+	const lots = this.lots(account, currency);
+	if (!lots.length || !lots[0].amount.gt(0)) {
+		throw new Error(`${line}: insufficient lots in ${account.id} to sell ${currency}`);
+	}
+
+	if (lots.length !== 1) {
+		throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
+	}
+
+	const lot = lots[0];
+	if (lot.amount.lt(quantity)) {
+		throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
+	}
+
+	const costBasis = {
+		[lot.cost_currency]: quantity.times(lot.cost_amount),
+	};
+
+	lot.amount = lot.amount.minus(quantity);
+	if (lot.amount.eq(0)) {
+		delete account.lots[currency];
+	}
+
+	return costBasis;
+};
+
+const FIFOBooking = Object.create(Booking);
+FIFOBooking.storeLot = function(account, lot) {
+	this.ensureLotBucket(account, lot.currency).push(lot);
+};
+FIFOBooking.consumeCostBasis = function(account, currency, quantity, line) {
+	const lots = this.lots(account, currency);
+	if (this.availableLotAmount(lots).lt(quantity)) {
+		throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
+	}
+
+	const costBasis = {};
+	let remaining = quantity;
+
+	for (let i = 0; i < lots.length && remaining.gt(0); ) {
+		const lot = lots[i];
+		if (!lot.amount.gt(0)) {
+			lots.splice(i, 1);
+			continue;
+		}
+
+		const consumed = lot.amount.lt(remaining) ? lot.amount : remaining;
+		if (consumed.eq(0)) {
+			i++;
+			continue;
+		}
+
+		addAmount(costBasis, lot.cost_currency, consumed.times(lot.cost_amount));
+		lot.amount = lot.amount.minus(consumed);
+		remaining = remaining.minus(consumed);
+
+		if (lot.amount.eq(0)) {
+			lots.splice(i, 1);
+		} else {
+			i++;
+		}
+	}
+
+	this.clearLotBucket(account, currency, lots);
+	return costBasis;
+};
+
 const BOOKING_METHODS = {
-	AVG: {
-		storeLot(account, lot, line) {
-			account.lots[lot.currency] ??= [];
-			const lots = account.lots[lot.currency];
-
-			if (!lots.length) {
-				lots.push(lot);
-				return;
-			}
-
-			if (lots.length !== 1) {
-				throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
-			}
-
-			const current = lots[0];
-			if (current.cost_currency !== lot.cost_currency) {
-				throw new Error(`${line}: cannot average ${lot.currency} lots priced in different currencies`);
-			}
-
-			const totalAmount = current.amount.plus(lot.amount);
-			const totalCost = current.amount.times(current.cost_amount).plus(
-				lot.amount.times(lot.cost_amount)
-			);
-
-			current.amount = totalAmount;
-			current.cost_amount = totalCost.div(totalAmount);
-			current.date = lot.date;
-		},
-		consumeCostBasis(account, currency, quantity, line) {
-			const lots = account.lots[currency] || [];
-			if (!lots.length || !lots[0].amount.gt(0)) {
-				throw new Error(`${line}: insufficient lots in ${account.id} to sell ${currency}`);
-			}
-
-			if (lots.length !== 1) {
-				throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
-			}
-
-			const lot = lots[0];
-			if (lot.amount.lt(quantity)) {
-				throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
-			}
-
-			const costBasis = {
-				[lot.cost_currency]: quantity.times(lot.cost_amount),
-			};
-
-			lot.amount = lot.amount.minus(quantity);
-			if (lot.amount.eq(0)) {
-				delete account.lots[currency];
-			}
-
-			return costBasis;
-		},
-	},
-	FIFO: {
-		storeLot(account, lot) {
-			account.lots[lot.currency] ??= [];
-			account.lots[lot.currency].push(lot);
-		},
-		consumeCostBasis(account, currency, quantity, line) {
-			const lots = account.lots[currency] || [];
-			if (positiveLotAmount(lots).lt(quantity)) {
-				throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
-			}
-
-			const costBasis = {};
-			let remaining = quantity;
-
-			for (let i = 0; i < lots.length && remaining.gt(0); ) {
-				const lot = lots[i];
-				if (!lot.amount.gt(0)) {
-					lots.splice(i, 1);
-					continue;
-				}
-
-				const consumed = lot.amount.lt(remaining) ? lot.amount : remaining;
-				if (consumed.eq(0)) {
-					i++;
-					continue;
-				}
-
-				addAmount(costBasis, lot.cost_currency, consumed.times(lot.cost_amount));
-				lot.amount = lot.amount.minus(consumed);
-				remaining = remaining.minus(consumed);
-
-				if (lot.amount.eq(0)) {
-					lots.splice(i, 1);
-				} else {
-					i++;
-				}
-			}
-
-			if (!lots.length) {
-				delete account.lots[currency];
-			}
-
-			return costBasis;
-		},
-	},
+	AVG: AVGBooking,
+	FIFO: FIFOBooking,
 };
 
 const grammar = (() => {
@@ -377,8 +411,8 @@ function settleEntry(record, entry) {
 }
 
 function postUnpricedEntry(record, entry) {
-	if (entry.amount.lt(0) && positiveLotAmount(entry.account.lots[entry.currency] || []).gt(0)) {
-		throw new Error(`${record.line}: selling lots without an explicit price is not supported yet`);
+	if (entry.amount.lt(0)) {
+		entry.account.booking.validateUnpricedReduction(entry.account, entry.currency, record.line);
 	}
 
 	addAmount(entry.account.currencies, entry.currency, entry.amount);
@@ -434,20 +468,6 @@ function createLot(date, entry) {
 			: entry.price_amount.abs().div(entry.amount.abs()),
 		cost_currency: entry.price_currency,
 	};
-}
-
-function positiveLotAmount(lots) {
-	let total = new Big(0);
-
-	for (let i = 0; i < lots.length; i++) {
-		if (!lots[i].amount.gt(0)) {
-			continue;
-		}
-
-		total = total.plus(lots[i].amount);
-	}
-
-	return total;
 }
 
 function expandBalancingEntry(record, emptyEntry, residuals) {
