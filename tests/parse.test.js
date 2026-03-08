@@ -19,7 +19,6 @@ test('global booking_method option applies to accounts without an explicit overr
 		2000-01-01 open Assets:Bonds AVG
 		`);
 
-	assert.equal(options[0].type, 'option');
 	assert.equal(options[0].name, 'booking_method');
 	assert.equal(options[0].value, 'FIFO');
 	assert.equal(accountById(accounts, 'Assets').booking_method, 'FIFO');

@@ -157,7 +157,7 @@ function parse(input) {
 				const option = {
 					name: 'booking_method',
 					value: groups.option_booking_method,
-				}
+				};
 
 				if (options.some(current => current.name === option.name)) {
 					throw new Error(`duplicated option: ${option.name}`);
@@ -322,44 +322,7 @@ function bindAccounts(options, statements) {
 		}
 	}
 
-	const accounts = Object.values(accountsById);
-	recomputeRollups(accounts);
-	return accounts;
-}
-
-function recomputeRollups(accounts) {
-	function collectAccountInventory(target, account) {
-		accumulateAmounts(target.currencies, account.currencies);
-		for (const commodity in account.lots) {
-			target.lots[commodity] ??= [];
-			target.lots[commodity].push(...account.lots[commodity]);
-		}
-
-		for (let i = 0; i < account.children.length; i++) {
-			collectAccountInventory(target, account.children[i]);
-		}
-	}
-
-	function refreshRollup(account) {
-		if (!account.children.length) {
-			account.rolled = undefined;
-			return;
-		}
-
-		const rolled = {
-			currencies: {},
-			lots: {},
-		};
-
-		for (let i = 0; i < account.children.length; i++) {
-			refreshRollup(account.children[i]);
-		}
-
-		collectAccountInventory(rolled, account);
-		account.rolled = rolled;
-	}
-
-	accounts.filter(account => !account.parent).forEach(refreshRollup);
+	return Object.values(accountsById);
 }
 
 function balance(ledger) {
@@ -399,7 +362,6 @@ function balance(ledger) {
 		}
 	}
 
-	recomputeRollups(accounts);
 }
 
 function settleEntry(record, entry) {
@@ -536,4 +498,39 @@ function accumulateAmounts(target, source) {
 	}
 }
 
-export { parse, balance };
+function recomputeRollups(accounts) {
+	function collectAccountInventory(target, account) {
+		accumulateAmounts(target.currencies, account.currencies);
+		for (const commodity in account.lots) {
+			target.lots[commodity] ??= [];
+			target.lots[commodity].push(...account.lots[commodity]);
+		}
+
+		for (let i = 0; i < account.children.length; i++) {
+			collectAccountInventory(target, account.children[i]);
+		}
+	}
+
+	function refreshRollup(account) {
+		if (!account.children.length) {
+			account.rolled = undefined;
+			return;
+		}
+
+		const rolled = {
+			currencies: {},
+			lots: {},
+		};
+
+		for (let i = 0; i < account.children.length; i++) {
+			refreshRollup(account.children[i]);
+		}
+
+		collectAccountInventory(rolled, account);
+		account.rolled = rolled;
+	}
+
+	accounts.filter(account => !account.parent).forEach(refreshRollup);
+}
+
+export { parse, balance, recomputeRollups };

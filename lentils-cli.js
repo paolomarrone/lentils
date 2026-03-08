@@ -3,7 +3,7 @@
 import fs from 'fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { parse, balance } from './lentils.js';
+import { parse, balance, recomputeRollups } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
 
 const usage = `
@@ -45,10 +45,12 @@ function run(args, io = {}) {
 		const { statements, accounts, options } = ledger;
 
 		if (command === 'parse') {
+			recomputeRollups(accounts);
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		} else if (command === 'balance') {
 			balance(ledger);
+			recomputeRollups(accounts);
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		}

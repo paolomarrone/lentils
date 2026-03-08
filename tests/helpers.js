@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 
-import { parse, balance } from '../lentils.js';
+import { parse, balance, recomputeRollups } from '../lentils.js';
 
 function parseLedger(input) {
-	return parse(input.trim());
+	const parsed = parse(input.trim());
+	recomputeRollups(parsed.accounts);
+	return parsed;
 }
 
 function parseAndBalanceLedger(input) {
 	const parsed = parseLedger(input);
 	balance(parsed);
+	recomputeRollups(parsed.accounts);
 	return parsed;
 }
 
