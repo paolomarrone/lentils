@@ -7,14 +7,14 @@ const grammar = (() => {
 	const currency   = /[\w\$\£\€\.]+/.source;
 	const info       = /"[^\"]+"/.source;
 	const tags       = /#\w+(?:\s+#\w+)*/.source;
-	const booking_method = /AVG|FIFO/.source;
+	const booking    = /AVG|FIFO/.source;
 	const s          = /\s+/.source;
 	const endline    = /\s*(?:;.*)?$/.source;
 
 	return new RegExp(
-		`^(option${s}"booking_method"${s}"(?<option_booking_method>${booking_method})")${endline}|` +
+		`^(option${s}"booking_method"${s}"(?<option_booking_method>${booking})")${endline}|` +
 		`^((?<date>${date})${s}` +
-			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking_method}))?)|` +
+			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
 			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_currency>${currency}))|` +
 			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
@@ -28,10 +28,11 @@ const grammar = (() => {
 })();
 
 function parse(input) {
+	const options = [];
 	const statements = [];
-	const lines = input.split('\n');
-	let statement;
 
+	let statement;
+	const lines = input.split('\n');
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i].trim();
 
@@ -46,11 +47,16 @@ function parse(input) {
 			}
 
 			if (match.groups.option_booking_method) {
-				statement = {
+				const option = {
 					type: "option",
 					name: "booking_method",
 					value: match.groups.option_booking_method,
 				};
+				if (options.find(opt => opt.name == option.name)) {
+					throw new Error("duplicated option: " + option.name);
+				}
+				options.push(option);
+				continue;
 			}
 			else if (match.groups.open_account) {
 				statement = {
@@ -111,43 +117,24 @@ function parse(input) {
 	}
 
 	statements.sort((left, right) => {
-		if (left.type == 'option' && right.type != 'option') {
-			return -1;
-		}
-		if (right.type == 'option' && left.type != 'option') {
-			return 1;
-		}
-		if (left.type == 'option' && right.type == 'option') {
-			return left.line - right.line;
-		}
 		return left.date - right.date || left.line - right.line;
 	});
 
 	return {
-		statements: statements,
-		accounts: parse_accounts(statements),
+		statements,
+		accounts: parse_accounts(options, statements),
+		options,
 	};
 }
 
-function parse_accounts(statements) {
+function parse_accounts(options, statements) {
 	const accounts = {};
-	let default_booking_method = 'AVG';
-	let saw_booking_method_option = false;
+	let default_booking_method = options.booking_method || 'AVG';
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
 
 		switch (statement.type) {
-		case "option": {
-			if (statement.name == 'booking_method') {
-				if (saw_booking_method_option) {
-					throw new Error(`${statement.line}: booking_method option already set`);
-				}
-				default_booking_method = statement.value;
-				saw_booking_method_option = true;
-			}
-			break;
-		}
 		case "open": {
 			if (accounts[statement.account]?.open) {
 				throw new Error(`${statement.line}: ${statement.account} account already open`);
