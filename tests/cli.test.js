@@ -33,8 +33,8 @@ option "booking_method" "FIFO"
 		assert.equal(exit_code, 0);
 		assert.match(printed, /^OPTION "booking_method" "FIFO"$/m);
 		assert.match(printed, /^Statements:/m);
-		assert.match(printed, /OPEN Assets:Etfs$/m);
-		assert.match(printed, /"buy"/);
+		assert.match(printed, /^2000-01-01 OPEN Assets:Etfs$/m);
+		assert.match(printed, /^2001-01-01 "buy"$/m);
 		assert.match(printed, /1 DEMOFUND @ 10 EUR/);
 		assert.match(printed, /^Accounts:/m);
 		assert.match(printed, /Assets\s+-10 EUR \| 1 DEMOFUND @ 10 EUR \(2001-01-01\)/);

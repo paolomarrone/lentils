@@ -74,16 +74,21 @@ function print_statements(options, statements, log = console.log) {
 	}
 	for (let s = 0; s < statements.length; s++) {
 		const st = statements[s];
+		const date = st.date.toISOString().slice(0, 10);
 
 		if (st.type == 'open') {
 			const booking_method = st.booking_method ? ` ${st.booking_method}` : '';
-			log(st.date, `${st.type.toUpperCase()} ${st.account.id}${booking_method}`);
+			log(date, `${st.type.toUpperCase()} ${st.account.id}${booking_method}`);
 		} else if (st.type == 'close') {
-			log(st.date, st.type.toUpperCase(), st.account.id);
+			log(date, st.type.toUpperCase(), st.account.id);
 		} else if (st.type == 'balance') {
-			log(st.date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
+			log(date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
 		} else if (st.type == "record") {
-			log(st.date, st.info, st.tags ?? "");
+			if (st.tags) {
+				log(date, st.info, st.tags);
+			} else {
+				log(date, st.info);
+			}
 			for (let e = 0; e < st.entries.length; e++) {
 				const en = st.entries[e];
 				log("\t", en.account.id.padEnd(35, ' '), format_entry(en));
