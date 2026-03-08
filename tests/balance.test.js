@@ -171,7 +171,7 @@ test('FIFO sales consume the oldest lots first', () => {
 });
 
 test('balance rejects records with too many empty entries', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -181,11 +181,11 @@ test('balance rejects records with too many empty entries', () => {
 		Assets:Cash
 	`);
 
-	assertMessage(() => balance(statements, accounts), /too many empty entries/);
+	assertMessage(() => balance(ledger), /too many empty entries/);
 });
 
 test('balance rejects records that do not net to zero', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -194,11 +194,11 @@ test('balance rejects records that do not net to zero', () => {
 		Assets:Cash 999 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /doesn't balance to 0/);
+	assertMessage(() => balance(ledger), /doesn't balance to 0/);
 });
 
 test('balance rejects mismatched balance assertions', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -209,11 +209,11 @@ test('balance rejects mismatched balance assertions', () => {
 	2001-01-02 balance Assets:Cash 999 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /balance mismatch/);
+	assertMessage(() => balance(ledger), /balance mismatch/);
 });
 
 test('balance rejects negative total prices', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -222,11 +222,11 @@ test('balance rejects negative total prices', () => {
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /prices must be positive/);
+	assertMessage(() => balance(ledger), /prices must be positive/);
 });
 
 test('balance rejects priced postings with zero units', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -235,11 +235,11 @@ test('balance rejects priced postings with zero units', () => {
 		Assets:Cash -10 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /priced postings require non-zero units/);
+	assertMessage(() => balance(ledger), /priced postings require non-zero units/);
 });
 
 test('balance rejects selling lot-backed commodities without an explicit price', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -252,11 +252,11 @@ test('balance rejects selling lot-backed commodities without an explicit price',
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /selling lots without an explicit price is not supported yet/);
+	assertMessage(() => balance(ledger), /selling lots without an explicit price is not supported yet/);
 });
 
 test('balance rejects AVG sales that exceed the available lots', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 
@@ -269,11 +269,11 @@ test('balance rejects AVG sales that exceed the available lots', () => {
 		Assets:Cash 20 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /insufficient lots in Assets:Etfs to sell 2 DEMOFUND/);
+	assertMessage(() => balance(ledger), /insufficient lots in Assets:Etfs to sell 2 DEMOFUND/);
 });
 
 test('balance rejects FIFO sales that exceed the available lots', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Bonds FIFO
 
@@ -286,11 +286,11 @@ test('balance rejects FIFO sales that exceed the available lots', () => {
 		Assets:Cash 20 EUR
 	`);
 
-	assertMessage(() => balance(statements, accounts), /insufficient lots in Assets:Bonds to sell 2 DEMOBOND/);
+	assertMessage(() => balance(ledger), /insufficient lots in Assets:Bonds to sell 2 DEMOBOND/);
 });
 
 test('balance rejects AVG lots priced in different currencies', () => {
-	const { statements, accounts } = parseLedger(`
+	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 
@@ -303,5 +303,5 @@ test('balance rejects AVG lots priced in different currencies', () => {
 		Assets:Cash -10 USD
 	`);
 
-	assertMessage(() => balance(statements, accounts), /cannot average DEMOFUND lots priced in different currencies/);
+	assertMessage(() => balance(ledger), /cannot average DEMOFUND lots priced in different currencies/);
 });

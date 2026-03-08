@@ -8,7 +8,7 @@ function parseLedger(input) {
 
 function parseAndBalanceLedger(input) {
 	const parsed = parseLedger(input);
-	balance(parsed.statements, parsed.accounts);
+	balance(parsed);
 	return parsed;
 }
 

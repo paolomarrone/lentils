@@ -41,13 +41,14 @@ function run(args, io = {}) {
 	const input = readFileSync(filePath, 'utf-8');
 
 	try {
-		const { statements, accounts, options } = parse(input);
+		const ledger = parse(input);
+		const { statements, accounts, options } = ledger;
 
 		if (command === 'parse') {
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		} else if (command === 'balance') {
-			balance(statements, accounts);
+			balance(ledger);
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
 		}
