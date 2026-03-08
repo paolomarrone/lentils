@@ -127,27 +127,25 @@ function parse(input) {
 	};
 }
 
-function Account(id, booking_method, parent, children, open, currencies, lots, rolled) {
-	this.id = id;
-	this.booking_method = booking_method;
-	this.parent = parent ?? undefined;
-	this.children = children ?? [];
-	this.open = open ?? true;
-	this.currencies = currencies ?? {};
-	this.lots = lots ?? {};
-	this.rolled = rolled ?? undefined;
+function make_account(id, booking_method, parent) {
+	return {
+		id: id,
+		booking_method: booking_method,
+		parent: parent,
+		children: [],
+		open: true,
+		currencies: {},
+		lots: {},
+		rolled: undefined,
+	};
 }
 
 function bind_accounts(options, statements) {
-	let default_booking_method = options.find(option => option.name == 'booking_method')?.value || 'AVG';
-
-	let accounts = {
-		"Assets":      new Account("Assets", default_booking_method),
-		"Equity":      new Account("Equity", default_booking_method),
-		"Income":      new Account("Income", default_booking_method),
-		"Expenses":    new Account("Expenses", default_booking_method),
-		"Liabilities": new Account("Liabilities", default_booking_method),
-	};
+	const default_booking_method = options.find(option => option.name == 'booking_method')?.value || 'AVG';
+	const accounts = Object.fromEntries(
+		['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities']
+			.map(id => [id, make_account(id, default_booking_method)])
+	);
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
@@ -162,9 +160,9 @@ function bind_accounts(options, statements) {
 			if (!parent?.open) {
 				throw new Error(`${statement.line}: ${id} opening an orphan account`);
 			}
-			const account = new Account(id, statement.booking_method ?? parent.booking_method ?? default_booking_method, parent);
+			const account = make_account(id, statement.booking_method ?? parent.booking_method, parent);
 			accounts[id] = account;
-			statement.account = accounts[id];
+			statement.account = account;
 			parent.children.push(account);
 			break;
 		}
@@ -199,7 +197,47 @@ function bind_accounts(options, statements) {
 		}
 	}
 
-	return Object.values(accounts);
+	const bound_accounts = Object.values(accounts);
+
+	root_accounts(bound_accounts).forEach(update_rollup);
+	return bound_accounts;
+}
+
+function root_accounts(accounts) {
+	return accounts.filter(account => !account.parent);
+}
+
+function update_rollup(account) {
+	if (!account.children.length) {
+		account.rolled = undefined;
+		return;
+	}
+
+	account.rolled = {
+		currencies: {},
+		lots: {},
+	};
+
+	for (let i = 0; i < account.children.length; i++) {
+		update_rollup(account.children[i]);
+	}
+
+	accumulate_account_rollup(account.rolled, account);
+}
+
+function accumulate_account_rollup(target, account) {
+	for (const currency in account.currencies) {
+		add_amount_by_currency(target.currencies, currency, account.currencies[currency]);
+	}
+
+	for (const commodity in account.lots) {
+		target.lots[commodity] ??= [];
+		target.lots[commodity].push(...account.lots[commodity]);
+	}
+
+	for (let i = 0; i < account.children.length; i++) {
+		accumulate_account_rollup(target, account.children[i]);
+	}
 }
 
 function balance(ledger) {
@@ -219,9 +257,7 @@ function balance(ledger) {
 		}
 	}
 
-	accounts.filter(account => !account.parent).forEach(account => {
-		update_rollup(account);
-	});
+	root_accounts(accounts).forEach(update_rollup);
 }
 
 function balance_record(record) {
@@ -483,39 +519,5 @@ function merge_amounts_by_currency(target, source) {
 		add_amount_by_currency(target, currency, source[currency]);
 	}
 }
-
-function update_rollup(account) {
-	if (!account.children.length) {
-		account.rolled = undefined;
-		return;
-	}
-
-	account.rolled = {
-		currencies: {},
-		lots: {},
-	};
-
-	for (let i = 0; i < account.children.length; i++) {
-		update_rollup(account.children[i]);
-	}
-
-	accumulate_account_rollup(account.rolled, account);
-}
-
-function accumulate_account_rollup(target, account) {
-	for (const currency in account.currencies) {
-		add_amount_by_currency(target.currencies, currency, account.currencies[currency]);
-	}
-
-	for (const commodity in account.lots) {
-		target.lots[commodity] ??= [];
-		target.lots[commodity].push(...account.lots[commodity]);
-	}
-
-	for (let i = 0; i < account.children.length; i++) {
-		accumulate_account_rollup(target, account.children[i]);
-	}
-}
-
 
 export { parse, balance };
