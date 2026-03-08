@@ -1,18 +1,15 @@
 function format_account_inventory(account) {
 	const rendered = [];
+	const balance_currencies = Object.keys(account.currencies ?? {}).sort();
 	const lot_currencies = new Set(Object.keys(account.lots ?? {}));
-	const reserved_keys = new Set(['id', 'open', 'booking_method', 'lots']);
-	const balance_currencies = Object.keys(account)
-		.filter(key => !reserved_keys.has(key))
-		.sort();
 
 	for (let i = 0; i < balance_currencies.length; i++) {
 		const currency = balance_currencies[i];
-		if (lot_currencies.has(currency) || account[currency].eq(0)) {
+		if (lot_currencies.has(currency) || account.currencies[currency].eq(0)) {
 			continue;
 		}
 
-		rendered.push(format_amount(account[currency], currency));
+		rendered.push(format_amount(account.currencies[currency], currency));
 	}
 
 	const commodities = Object.keys(account.lots ?? {}).sort();

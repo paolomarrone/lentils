@@ -14,6 +14,7 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 
 	writeFileSync(ledgerPath, `
 option "booking_method" "FIFO"
+2000-01-01 open Assets
 2000-01-01 open Assets:Cash
 2000-01-01 open Assets:Etfs
 
@@ -33,10 +34,11 @@ option "booking_method" "FIFO"
 		assert.equal(exit_code, 0);
 		assert.match(printed, /^OPTION "booking_method" "FIFO"$/m);
 		assert.match(printed, /^Statements:/m);
-		assert.match(printed, /OPEN Assets:Etfs FIFO/);
+		assert.match(printed, /OPEN Assets:Etfs$/m);
 		assert.match(printed, /"buy"/);
 		assert.match(printed, /1 DEMOFUND @ 10 EUR/);
 		assert.match(printed, /^Accounts:/m);
+		assert.match(printed, /Assets\s+-10 EUR \| 1 DEMOFUND @ 10 EUR \(2001-01-01\)/);
 		assert.match(printed, /Assets:Etfs\s+1 DEMOFUND @ 10 EUR \(2001-01-01\)/);
 	} finally {
 		rmSync(tempDir, { recursive: true, force: true });

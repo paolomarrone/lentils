@@ -20,7 +20,7 @@ test('fills a missing posting from the transaction residual', () => {
 	assert.equal(record.entries[1].account.id, 'Assets:Cash');
 	assert.equal(record.entries[1].amount.toString(), '1000');
 	assert.equal(record.entries[1].currency, 'EUR');
-	assert.equal(accounts['Assets:Cash'].EUR.toString(), '1000');
+	assert.equal(accounts['Assets:Cash'].currencies.EUR.toString(), '1000');
 });
 
 test('fills a missing posting with one balancing leg per residual currency', () => {
@@ -43,8 +43,8 @@ test('fills a missing posting with one balancing leg per residual currency', () 
 	assert.equal(record.entries[3].account.id, 'Assets:Cash');
 	assert.equal(record.entries[3].amount.toString(), '50');
 	assert.equal(record.entries[3].currency, 'USD');
-	assert.equal(accounts['Assets:Cash'].EUR.toString(), '100');
-	assert.equal(accounts['Assets:Cash'].USD.toString(), '50');
+	assert.equal(accounts['Assets:Cash'].currencies.EUR.toString(), '100');
+	assert.equal(accounts['Assets:Cash'].currencies.USD.toString(), '50');
 });
 
 test('AVG buys merge into one lot with an updated weighted price', () => {
@@ -77,7 +77,7 @@ test('unit prices on buys balance using their implied total price', () => {
 		Assets:Cash -300 EUR
 	`);
 
-	assert.equal(accounts['Assets:Cash'].EUR.toString(), '-300');
+	assert.equal(accounts['Assets:Cash'].currencies.EUR.toString(), '-300');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].amount.toString(), '10');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].cost_amount.toString(), '30');
 });
@@ -107,8 +107,8 @@ test('AVG sales infer gains from weighted average cost and keep one aggregate lo
 	assert.equal(sale.entries[2].account.id, 'Income:CapitalGain');
 	assert.equal(sale.entries[2].amount.toString(), '-300');
 	assert.equal(sale.entries[2].currency, 'EUR');
-	assert.equal(accounts['Assets:Cash'].EUR.toString(), '100');
-	assert.equal(accounts['Income:CapitalGain'].EUR.toString(), '-300');
+	assert.equal(accounts['Assets:Cash'].currencies.EUR.toString(), '100');
+	assert.equal(accounts['Income:CapitalGain'].currencies.EUR.toString(), '-300');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND.length, 1);
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].amount.toString(), '10');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND[0].cost_amount.toString(), '20');
@@ -134,8 +134,8 @@ test('unit prices on sales are accepted and still infer gains from cost basis', 
 	const sale = statements.filter(statement => statement.type === 'record').at(-1);
 
 	assert.equal(sale.entries[2].amount.toString(), '-400');
-	assert.equal(accounts['Assets:Cash'].EUR.toString(), '400');
-	assert.equal(accounts['Income:CapitalGain'].EUR.toString(), '-400');
+	assert.equal(accounts['Assets:Cash'].currencies.EUR.toString(), '400');
+	assert.equal(accounts['Income:CapitalGain'].currencies.EUR.toString(), '-400');
 	assert.equal(accounts['Assets:Etfs'].lots.DEMOFUND, undefined);
 });
 
@@ -162,8 +162,8 @@ test('FIFO sales consume the oldest lots first', () => {
 	const sale = statements.filter(statement => statement.type === 'record').at(-1);
 
 	assert.equal(sale.entries[2].amount.toString(), '-400');
-	assert.equal(accounts['Assets:Cash'].EUR.toString(), '100');
-	assert.equal(accounts['Income:CapitalGain'].EUR.toString(), '-400');
+	assert.equal(accounts['Assets:Cash'].currencies.EUR.toString(), '100');
+	assert.equal(accounts['Income:CapitalGain'].currencies.EUR.toString(), '-400');
 	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND.length, 1);
 	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND[0].amount.toString(), '10');
 	assert.equal(accounts['Assets:Bonds'].lots.DEMOBOND[0].cost_amount.toString(), '30');

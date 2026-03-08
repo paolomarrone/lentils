@@ -9,6 +9,7 @@ test('open accounts default to the AVG booking method', () => {
 		`);
 
 	assert.equal(accounts['Assets:Etfs'].booking_method, 'AVG');
+	assert.deepEqual(accounts['Assets:Etfs'].currencies, {});
 });
 
 test('global booking_method option applies to accounts without an explicit override', () => {
@@ -23,6 +24,37 @@ test('global booking_method option applies to accounts without an explicit overr
 	assert.equal(statements[0].value, 'FIFO');
 	assert.equal(accounts['Assets:Etfs'].booking_method, 'FIFO');
 	assert.equal(accounts['Assets:Bonds'].booking_method, 'AVG');
+});
+
+test('accounts are linked into a parent-child tree', () => {
+	const { accounts } = parseLedger(`
+		2000-01-01 open Assets:Investments
+		2000-01-01 open Assets:Investments:Etfs
+		2000-01-01 open Assets:Investments:Bonds
+		2000-01-01 open Assets:Investments:Etfs:Accumulating
+		`);
+
+	assert.equal(accounts['Assets:Investments:Etfs'].parent, accounts['Assets:Investments']);
+	assert.equal(accounts['Assets:Investments:Bonds'].parent, accounts['Assets:Investments']);
+	assert.equal(accounts['Assets:Investments:Etfs:Accumulating'].parent, accounts['Assets:Investments:Etfs']);
+	assert.deepEqual(
+		accounts['Assets:Investments'].children.map(account => account.id).sort(),
+		['Assets:Investments:Bonds', 'Assets:Investments:Etfs']
+	);
+});
+
+test('subaccounts inherit booking_method from the nearest ancestor account', () => {
+	const { accounts } = parseLedger(`
+		option "booking_method" "AVG"
+		2000-01-01 open Assets FIFO
+		2000-01-01 open Assets:Investments:Etfs
+		2000-01-01 open Assets:Investments:Bonds AVG
+		`);
+
+	assert.equal(accounts['Assets'].booking_method, 'FIFO');
+	assert.equal(accounts['Assets:Investments:Etfs'].parent, accounts['Assets']);
+	assert.equal(accounts['Assets:Investments:Etfs'].booking_method, 'FIFO');
+	assert.equal(accounts['Assets:Investments:Bonds'].booking_method, 'AVG');
 });
 
 test('parse rejects a second booking_method option', () => {

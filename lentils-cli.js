@@ -75,7 +75,7 @@ function print_statements(statements, log = console.log) {
 		if (st.type == 'option') {
 			log(`${st.type.toUpperCase()} "${st.name}" "${st.value}"`);
 		} else if (st.type == 'open') {
-			const booking_method = st.account.booking_method == 'AVG' ? '' : ` ${st.account.booking_method}`;
+			const booking_method = st.booking_method ? ` ${st.booking_method}` : '';
 			log(st.date, `${st.type.toUpperCase()} ${st.account.id}${booking_method}`);
 		} else if (st.type == 'close') {
 			log(st.date, st.type.toUpperCase(), st.account.id);
@@ -94,9 +94,9 @@ function print_statements(statements, log = console.log) {
 function print_accounts(accounts, log = console.log) {
 	log('Accounts:');
 	for (let a in accounts) {
-		const ac = accounts[a];
-		const inventory = format_account_inventory(ac);
-		log(ac.id.padEnd(35, ' '), inventory);
+		const account = accounts[a];
+		const inventory = format_account_inventory(account.rolled ?? account);
+		log(account.id.padEnd(35, ' '), inventory);
 	}
 }
 
