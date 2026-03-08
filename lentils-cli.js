@@ -41,7 +41,7 @@ function run(args, io = {}) {
 	const input = readFileSync(filePath, 'utf-8');
 
 	try {
-		const { statements, accounts } = parse(input);
+		const { statements, accounts, options } = parse(input);
 
 		if (command === 'parse') {
 			print_statements(statements, log);

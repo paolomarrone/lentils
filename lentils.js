@@ -127,36 +127,54 @@ function parse(input) {
 	};
 }
 
+function Account(id, booking_method, parent, children, open, currencies, lots, rolled) {
+	this.id = id;
+	this.booking_method = booking_method;
+	this.parent = parent ?? undefined;
+	this.children = children ?? [];
+	this.open = open ?? true;
+	this.currencies = currencies ?? {};
+	this.lots = lots ?? {};
+	this.rolled = rolled ?? undefined;
+}
+
 function parse_accounts(options, statements) {
-	const accounts = {};
 	let default_booking_method = options.booking_method || 'AVG';
+
+	const accounts = {
+		"Assets":      new Account("Assets", default_booking_method),
+		"Equity":      new Account("Equity", default_booking_method),
+		"Income":      new Account("Income", default_booking_method),
+		"Expenses":    new Account("Expenses", default_booking_method),
+		"Liabilities": new Account("Liabilities", default_booking_method),
+	};
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
 
 		switch (statement.type) {
 		case "open": {
-			if (accounts[statement.account]?.open) {
-				throw new Error(`${statement.line}: ${statement.account} account already open`);
+			const id = statement.account;
+			if (accounts[id]?.open) {
+				throw new Error(`${statement.line}: ${id} account already open`);
 			}
-
-			accounts[statement.account] = {
-				id: statement.account,
-				open: true,
-				booking_method: statement.booking_method,
-				parent: undefined,
-				children: [],
-				currencies: {},
-				lots: {},
-				rolled: undefined,
-			};
-			statement.account = accounts[statement.account];
+			const parent = accounts[id.split(':').slice(0, -1).join(':')];
+			if (!parent?.open) {
+				throw new Error(`${statement.line}: ${id} opening an orphan account`);
+			}
+			const account = new Account(id, statement.booking_method || default_booking_method, parent);
+			accounts[id] = account;
+			statement.account = accounts[id];
+			parent.children.push(account);
 			break;
 		}
 		case "close": {
 			if (!accounts[statement.account]?.open) {
 				throw new Error(`${statement.line}: ${statement.account} closing invalid account`);
 			}
+			if (!accounts[statement.account]?.children.any(c => c.open)) {
+				throw new Error(`${statement.line}: ${statement.account} closing an account with opened sub-accounts`);
+			} 
 			accounts[statement.account].open = false;
 			statement.account = accounts[statement.account];
 			break;
@@ -181,7 +199,6 @@ function parse_accounts(options, statements) {
 		}
 	}
 
-	link_account_hierarchy(accounts);
 	apply_booking_method_inheritance(accounts, default_booking_method);
 	const opened_accounts = Object.values(accounts);
 
@@ -192,45 +209,6 @@ function parse_accounts(options, statements) {
 	}
 
 	return accounts;
-}
-
-function link_account_hierarchy(accounts) {
-	const opened_accounts = Object.values(accounts);
-
-	for (let i = 0; i < opened_accounts.length; i++) {
-		opened_accounts[i].parent = undefined;
-		opened_accounts[i].children = [];
-	}
-
-	for (let i = 0; i < opened_accounts.length; i++) {
-		const account = opened_accounts[i];
-		let parent;
-		let parent_id = account.id;
-
-		while (true) {
-			const separator = parent_id.lastIndexOf(':');
-			if (separator == -1) {
-				break;
-			}
-
-			parent_id = parent_id.slice(0, separator);
-			if (accounts[parent_id]) {
-				parent = accounts[parent_id];
-				break;
-			}
-		}
-
-		if (!parent) {
-			continue;
-		}
-
-		account.parent = parent;
-		parent.children.push(account);
-	}
-
-	for (let i = 0; i < opened_accounts.length; i++) {
-		opened_accounts[i].children.sort((left, right) => left.id.localeCompare(right.id));
-	}
 }
 
 function apply_booking_method_inheritance(accounts, default_booking_method) {
