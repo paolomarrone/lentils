@@ -47,6 +47,31 @@ test('fills a missing posting with one balancing leg per residual currency', () 
 	assert.equal(accountById(accounts, 'Assets:Cash').currencies.USD.toString(), '50');
 });
 
+test('balance can be rerun without compounding balances or lots', () => {
+	const ledger = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+	2000-01-01 open Income:CapitalGain
+
+	2001-01-01 "buy"
+		Assets:Etfs 10 DEMOFUND @@ 100 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "sell"
+		Assets:Etfs -5 DEMOFUND @@ 80 EUR
+		Assets:Cash 80 EUR
+		Income:CapitalGain
+	`);
+
+	balance(ledger);
+	balance(ledger);
+
+	assert.equal(accountById(ledger.accounts, 'Assets:Cash').currencies.EUR.toString(), '-20');
+	assert.equal(accountById(ledger.accounts, 'Income:CapitalGain').currencies.EUR.toString(), '-30');
+	assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND.length, 1);
+	assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND[0].amount.toString(), '5');
+});
+
 test('AVG buys merge into one lot with an updated weighted price', () => {
 	const { accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash
