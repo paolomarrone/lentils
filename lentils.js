@@ -12,15 +12,10 @@ function ensureLotBucket(account, currency) {
 }
 
 function availableLotAmount(lots) {
-	let total = new Big(0);
-
-	for (let i = 0; i < lots.length; i++) {
-		if (lots[i].amount.gt(0)) {
-			total = total.plus(lots[i].amount);
-		}
-	}
-
-	return total;
+	return lots.reduce(
+		(total, lot) => lot.amount.gt(0) ? total.plus(lot.amount) : total,
+		new Big(0)
+	);
 }
 
 const AVG_BOOKING = {
@@ -331,8 +326,7 @@ function bindAccounts(options, statements) {
 			break;
 		}
 		case 'record':
-			for (let e = 0; e < statement.entries.length; e++) {
-				const entry = statement.entries[e];
+			statement.entries.forEach(entry => {
 				const account = accountsById[entry.account];
 
 				if (!account?.open) {
@@ -340,7 +334,7 @@ function bindAccounts(options, statements) {
 				}
 
 				entry.account = account;
-			}
+			});
 			break;
 		}
 	}
@@ -351,11 +345,11 @@ function bindAccounts(options, statements) {
 function balance(ledger) {
 	const { statements, accounts } = ledger;
 
-	for (let i = 0; i < accounts.length; i++) {
-		accounts[i].currencies = {};
-		accounts[i].lots = {};
-		accounts[i].rolled = undefined;
-	}
+	accounts.forEach(account => {
+		account.currencies = {};
+		account.lots = {};
+		account.rolled = undefined;
+	});
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
@@ -379,18 +373,13 @@ function balance(ledger) {
 			}
 
 			if (balancingEntry) {
-				const entries = [];
-				for (const currency in residuals) {
-					if (residuals[currency].eq(0)) {
-						continue;
-					}
-
-					entries.push({
+				const entries = Object.entries(residuals)
+					.filter(([, amount]) => !amount.eq(0))
+					.map(([currency, amount]) => ({
 						account: balancingEntry.account,
-						amount: residuals[currency].times(-1),
+						amount: amount.times(-1),
 						currency,
-					});
-				}
+					}));
 
 				const index = statement.entries.indexOf(balancingEntry);
 				statement.entries.splice(index, 1, ...entries);
@@ -400,13 +389,9 @@ function balance(ledger) {
 				}
 			}
 
-			const remaining = [];
-
-			for (const currency in residuals) {
-				if (!residuals[currency].eq(0)) {
-					remaining.push(`${residuals[currency].toString()} ${currency}`);
-				}
-			}
+			const remaining = Object.entries(residuals)
+				.filter(([, amount]) => !amount.eq(0))
+				.map(([currency, amount]) => `${amount.toString()} ${currency}`);
 
 			if (remaining.length) {
 				throw new Error(`${statement.line}: doesn't balance to 0 (${remaining.join(', ')})`);
@@ -482,12 +467,9 @@ function postPricedReduction(record, entry) {
 	);
 	addAmount(entry.account.currencies, entry.currency, entry.amount);
 
-	const residual = {};
-	for (const currency in costBasis) {
-		residual[currency] = costBasis[currency].times(-1);
-	}
-
-	return residual;
+	return Object.fromEntries(
+		Object.entries(costBasis).map(([currency, amount]) => [currency, amount.times(-1)])
+	);
 }
 
 function addAmount(target, currency, amount) {
@@ -496,17 +478,15 @@ function addAmount(target, currency, amount) {
 }
 
 function accumulateAmounts(target, source) {
-	for (const currency in source) {
-		addAmount(target, currency, source[currency]);
-	}
+	Object.entries(source).forEach(([currency, amount]) => {
+		addAmount(target, currency, amount);
+	});
 }
 
 function recomputeRollups(accounts) {
-	for (let i = 0; i < accounts.length; i++) {
-		if (!accounts[i].parent) {
-			buildAccountInventory(accounts[i]);
-		}
-	}
+	accounts
+		.filter(account => !account.parent)
+		.forEach(buildAccountInventory);
 }
 
 function buildAccountInventory(account) {
@@ -516,19 +496,19 @@ function buildAccountInventory(account) {
 	};
 
 	accumulateAmounts(inventory.currencies, account.currencies);
-	for (const commodity in account.lots) {
-		inventory.lots[commodity] = [...account.lots[commodity]];
-	}
+	Object.entries(account.lots).forEach(([commodity, lots]) => {
+		inventory.lots[commodity] = [...lots];
+	});
 
-	for (let i = 0; i < account.children.length; i++) {
-		const childInventory = buildAccountInventory(account.children[i]);
+	account.children.forEach(child => {
+		const childInventory = buildAccountInventory(child);
 		accumulateAmounts(inventory.currencies, childInventory.currencies);
 
-		for (const commodity in childInventory.lots) {
+		Object.entries(childInventory.lots).forEach(([commodity, lots]) => {
 			inventory.lots[commodity] ??= [];
-			inventory.lots[commodity].push(...childInventory.lots[commodity]);
-		}
-	}
+			inventory.lots[commodity].push(...lots);
+		});
+	});
 
 	account.rolled = account.children.length ? inventory : undefined;
 	return inventory;
