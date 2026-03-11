@@ -85,7 +85,7 @@ function print_statements(options, statements, log = console.log) {
 		} else if (st.type == 'close') {
 			log(date, st.type.toUpperCase(), st.account.id);
 		} else if (st.type == 'balance') {
-			log(date, st.type.toUpperCase(), st.account.id, st.currency, st.amount);
+			log(date, st.type.toUpperCase(), st.account.id, st.commodity, st.amount);
 		} else if (st.type == "record") {
 			if (st.tags) {
 				log(date, st.info, st.tags);

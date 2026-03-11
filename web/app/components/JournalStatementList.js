@@ -77,7 +77,7 @@ function renderStatement(statement) {
 	return renderDirectiveCard(
 		date,
 		'balance',
-		`${statement.account.id} ${statement.amount.toString()} ${statement.currency}`
+		`${statement.account.id} ${statement.amount.toString()} ${statement.commodity}`
 	);
 }
 
@@ -95,8 +95,8 @@ function renderDirectiveCard(date, type, body) {
 }
 
 function renderEntry(entry) {
-	const priced = entry.cost_currency ? ` @ ${entry.cost_amount.toString()} ${entry.cost_currency}` : '';
-	const amount = entry.currency ? `${entry.amount.toString()} ${entry.currency}${priced}` : '';
+	const priced = entry.cost_commodity ? ` @ ${entry.cost_amount.toString()} ${entry.cost_commodity}` : '';
+	const amount = entry.commodity ? `${entry.amount.toString()} ${entry.commodity}${priced}` : '';
 
 	return `
 		<div class="entry-row">

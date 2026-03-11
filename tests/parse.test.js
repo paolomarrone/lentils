@@ -9,7 +9,7 @@ test('open accounts default to the AVG booking method', () => {
 		`);
 
 	assert.equal(accountById(accounts, 'Assets:Etfs').booking_method, 'AVG');
-	assert.deepEqual(accountById(accounts, 'Assets:Etfs').currencies, {});
+	assert.deepEqual(accountById(accounts, 'Assets:Etfs').commodities, {});
 });
 
 test('global booking_method option applies to accounts without an explicit override', () => {
@@ -101,9 +101,9 @@ test('parse normalizes prices to per-unit costs', () => {
 	const records = statements.filter(statement => statement.type === 'record');
 
 	assert.equal(records[0].entries[0].cost_amount.toString(), '10');
-	assert.equal(records[0].entries[0].cost_currency, 'EUR');
+	assert.equal(records[0].entries[0].cost_commodity, 'EUR');
 	assert.equal(records[1].entries[0].cost_amount.toString(), '10');
-	assert.equal(records[1].entries[0].cost_currency, 'EUR');
+	assert.equal(records[1].entries[0].cost_commodity, 'EUR');
 });
 
 test('parse rejects invalid lines', () => {

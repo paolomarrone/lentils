@@ -1,15 +1,15 @@
 function format_account_inventory(account) {
 	const rendered = [];
-	const balance_currencies = Object.keys(account.currencies ?? {}).sort();
-	const lot_currencies = new Set(Object.keys(account.lots ?? {}));
+	const balance_commodities = Object.keys(account.commodities ?? {}).sort();
+	const lot_commodities = new Set(Object.keys(account.lots ?? {}));
 
-	for (let i = 0; i < balance_currencies.length; i++) {
-		const currency = balance_currencies[i];
-		if (lot_currencies.has(currency) || account.currencies[currency].eq(0)) {
+	for (let i = 0; i < balance_commodities.length; i++) {
+		const commodity = balance_commodities[i];
+		if (lot_commodities.has(commodity) || account.commodities[commodity].eq(0)) {
 			continue;
 		}
 
-		rendered.push(format_amount(account.currencies[currency], currency));
+		rendered.push(format_amount(account.commodities[commodity], commodity));
 	}
 
 	const commodities = Object.keys(account.lots ?? {}).sort();
@@ -26,28 +26,28 @@ function format_account_inventory(account) {
 }
 
 function format_lot(lot) {
-	let rendered = format_amount(lot.amount, lot.currency);
-	rendered += ` @ ${lot.cost_amount.toString()} ${lot.cost_currency}`;
+	let rendered = format_amount(lot.amount, lot.commodity);
+	rendered += ` @ ${lot.cost_amount.toString()} ${lot.cost_commodity}`;
 	rendered += ` (${lot.date.toISOString().slice(0, 10)})`;
 	return rendered;
 }
 
 function format_entry(entry) {
-	if (!entry.currency) {
+	if (!entry.commodity) {
 		return '';
 	}
 
-	let rendered = format_amount(entry.amount, entry.currency);
+	let rendered = format_amount(entry.amount, entry.commodity);
 
-	if (entry.cost_currency) {
-		rendered += ` @ ${entry.cost_amount.toString()} ${entry.cost_currency}`;
+	if (entry.cost_commodity) {
+		rendered += ` @ ${entry.cost_amount.toString()} ${entry.cost_commodity}`;
 	}
 
 	return rendered;
 }
 
-function format_amount(amount, currency) {
-	return `${amount.toString()} ${currency}`;
+function format_amount(amount, commodity) {
+	return `${amount.toString()} ${commodity}`;
 }
 
 export { format_account_inventory, format_lot, format_entry };

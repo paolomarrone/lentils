@@ -2,13 +2,13 @@ import Big from './big.mjs';
 
 const ROOT_ACCOUNT_IDS = ['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities'];
 const DEFAULT_BOOKING_METHOD = 'AVG';
-function lotBucket(account, currency) {
-	return account.lots[currency] ?? [];
+function lotBucket(account, commodity) {
+	return account.lots[commodity] ?? [];
 }
 
-function ensureLotBucket(account, currency) {
-	account.lots[currency] ??= [];
-	return account.lots[currency];
+function ensureLotBucket(account, commodity) {
+	account.lots[commodity] ??= [];
+	return account.lots[commodity];
 }
 
 function availableLotAmount(lots) {
@@ -20,7 +20,7 @@ function availableLotAmount(lots) {
 
 const AVG_BOOKING = {
 	storeLot(account, lot, line) {
-		const lots = ensureLotBucket(account, lot.currency);
+		const lots = ensureLotBucket(account, lot.commodity);
 
 		if (!lots.length) {
 			lots.push(lot);
@@ -32,8 +32,8 @@ const AVG_BOOKING = {
 		}
 
 		const current = lots[0];
-		if (current.cost_currency !== lot.cost_currency) {
-			throw new Error(`${line}: cannot average ${lot.currency} lots priced in different currencies`);
+		if (current.cost_commodity !== lot.cost_commodity) {
+			throw new Error(`${line}: cannot average ${lot.commodity} lots priced in different commodities`);
 		}
 
 		const totalAmount = current.amount.plus(lot.amount);
@@ -45,10 +45,10 @@ const AVG_BOOKING = {
 		current.date = lot.date;
 	},
 
-	consumeCostBasis(account, currency, quantity, line) {
-		const lots = lotBucket(account, currency);
+	consumeCostBasis(account, commodity, quantity, line) {
+		const lots = lotBucket(account, commodity);
 		if (!lots.length || !lots[0].amount.gt(0)) {
-			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${currency}`);
+			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${commodity}`);
 		}
 
 		if (lots.length !== 1) {
@@ -57,7 +57,7 @@ const AVG_BOOKING = {
 
 		const lot = lots[0];
 		if (lot.amount.lt(quantity)) {
-			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
+			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${commodity}`);
 		}
 
 		const costBasisAmount = quantity.times(lot.total_cost_amount).div(lot.amount);
@@ -65,26 +65,26 @@ const AVG_BOOKING = {
 		lot.total_cost_amount = lot.total_cost_amount.minus(costBasisAmount);
 
 		if (lot.amount.eq(0)) {
-			delete account.lots[currency];
+			delete account.lots[commodity];
 		} else {
 			lot.cost_amount = lot.total_cost_amount.div(lot.amount);
 		}
 
 		return {
-			[lot.cost_currency]: costBasisAmount,
+			[lot.cost_commodity]: costBasisAmount,
 		};
 	},
 };
 
 const FIFO_BOOKING = {
 	storeLot(account, lot) {
-		ensureLotBucket(account, lot.currency).push(lot);
+		ensureLotBucket(account, lot.commodity).push(lot);
 	},
 
-	consumeCostBasis(account, currency, quantity, line) {
-		const lots = lotBucket(account, currency);
+	consumeCostBasis(account, commodity, quantity, line) {
+		const lots = lotBucket(account, commodity);
 		if (availableLotAmount(lots).lt(quantity)) {
-			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
+			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${commodity}`);
 		}
 
 		const costBasis = {};
@@ -105,7 +105,7 @@ const FIFO_BOOKING = {
 
 				const costBasisAmount = lot.total_cost_amount.times(consumed).div(lot.amount);
 
-				addAmount(costBasis, lot.cost_currency, costBasisAmount);
+				addAmount(costBasis, lot.cost_commodity, costBasisAmount);
 				lot.total_cost_amount = lot.total_cost_amount.minus(costBasisAmount);
 				lot.amount = lot.amount.minus(consumed);
 				remaining = remaining.minus(consumed);
@@ -119,7 +119,7 @@ const FIFO_BOOKING = {
 			}
 
 		if (!lots.length) {
-			delete account.lots[currency];
+			delete account.lots[commodity];
 		}
 		return costBasis;
 	},
@@ -134,7 +134,7 @@ const grammar = (() => {
 	const date       = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
 	const account    = /\w+(?::\w+)*/.source;
 	const number     = /(?:\+|-)?\d+(?:\.\d+)?/.source;
-	const currency   = /[\w\$\£\€\.]+/.source;
+	const commodity  = /[\w\$\£\€\.]+/.source;
 	const info       = /"[^\"]+"/.source;
 	const tags       = /#\w+(?:\s+#\w+)*/.source;
 	const booking    = /AVG|FIFO/.source;
@@ -146,12 +146,12 @@ const grammar = (() => {
 		`^((?<date>${date})${s}` +
 			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
-			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_currency>${currency}))|` +
+			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_commodity>${commodity}))|` +
 			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
 		`)${endline}|` +
 		`^((?<entry_account>${account})` +
-			`(${s}(?<entry_amount>${number})${s}(?<entry_currency>${currency})` +
-				`(${s}(?<entry_price_kind>@@|@)${s}(?<entry_price_amount>${number})${s}(?<entry_price_currency>${currency}))?` +
+			`(${s}(?<entry_amount>${number})${s}(?<entry_commodity>${commodity})` +
+				`(${s}(?<entry_price_kind>@@|@)${s}(?<entry_price_amount>${number})${s}(?<entry_price_commodity>${commodity}))?` +
 			`)?` +
 		`)${endline}`
 	);
@@ -209,7 +209,7 @@ function parse(input) {
 					type: 'balance',
 					account: groups.bal_account,
 					amount: new Big(groups.bal_amount),
-					currency: groups.bal_currency,
+					commodity: groups.bal_commodity,
 				};
 			}
 			else if (groups.record_info) {
@@ -233,7 +233,7 @@ function parse(input) {
 				statement.entries.push({
 					account: groups.entry_account,
 					amount,
-					currency: groups.entry_currency,
+					commodity: groups.entry_commodity,
 					cost_amount: priceAmount
 						? usesTotalPrice
 							? amount.eq(0)
@@ -246,7 +246,7 @@ function parse(input) {
 							? priceAmount
 							: priceAmount.times(amount.abs())
 						: undefined,
-					cost_currency: groups.entry_price_currency,
+					cost_commodity: groups.entry_price_commodity,
 				});
 				continue;
 			}
@@ -286,7 +286,7 @@ function createAccount(id, bookingMethod, parent) {
 		parent,
 		children: [],
 		open: true,
-		currencies: {},
+		commodities: {},
 		lots: {},
 		rolled: undefined,
 	};
@@ -363,7 +363,7 @@ function balance(ledger) {
 	const { statements, accounts } = ledger;
 
 	accounts.forEach(account => {
-		account.currencies = {};
+		account.commodities = {};
 		account.lots = {};
 		account.rolled = undefined;
 	});
@@ -377,7 +377,7 @@ function balance(ledger) {
 
 			for (let e = 0; e < statement.entries.length; e++) {
 				const entry = statement.entries[e];
-				if (!entry.currency) {
+				if (!entry.commodity) {
 					if (balancingEntry) {
 						throw new Error(`${statement.line}: too many empty entries`);
 					}
@@ -392,10 +392,10 @@ function balance(ledger) {
 			if (balancingEntry) {
 				const entries = Object.entries(residuals)
 					.filter(([, amount]) => !amount.eq(0))
-					.map(([currency, amount]) => ({
+					.map(([commodity, amount]) => ({
 						account: balancingEntry.account,
 						amount: amount.times(-1),
-						currency,
+						commodity,
 					}));
 
 				const index = statement.entries.indexOf(balancingEntry);
@@ -408,7 +408,7 @@ function balance(ledger) {
 
 			const remaining = Object.entries(residuals)
 				.filter(([, amount]) => !amount.eq(0))
-				.map(([currency, amount]) => `${amount.toString()} ${currency}`);
+				.map(([commodity, amount]) => `${amount.toString()} ${commodity}`);
 
 			if (remaining.length) {
 				throw new Error(`${statement.line}: doesn't balance to 0 (${remaining.join(', ')})`);
@@ -417,7 +417,7 @@ function balance(ledger) {
 		}
 
 		if (statement.type === 'balance') {
-			const current = statement.account.currencies[statement.currency] ?? new Big(0);
+			const current = statement.account.commodities[statement.commodity] ?? new Big(0);
 			if (!current.eq(statement.amount)) {
 				throw new Error(`${statement.line}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
 			}
@@ -426,7 +426,7 @@ function balance(ledger) {
 }
 
 function settleEntry(record, entry) {
-	if (!entry.cost_currency) {
+	if (!entry.cost_commodity) {
 		return postUnpricedEntry(record, entry);
 	}
 
@@ -445,59 +445,59 @@ function settleEntry(record, entry) {
 
 function postUnpricedEntry(record, entry) {
 	if (entry.amount.lt(0)) {
-		if (availableLotAmount(lotBucket(entry.account, entry.currency)).gt(0)) {
+		if (availableLotAmount(lotBucket(entry.account, entry.commodity)).gt(0)) {
 			throw new Error(`${record.line}: selling lots without an explicit price is not supported yet`);
 		}
 	}
 
-	addAmount(entry.account.currencies, entry.currency, entry.amount);
+	addAmount(entry.account.commodities, entry.commodity, entry.amount);
 	return {
-		[entry.currency]: entry.amount,
+		[entry.commodity]: entry.amount,
 	};
 }
 
 function postPricedIncrease(record, entry) {
-	addAmount(entry.account.currencies, entry.currency, entry.amount);
+	addAmount(entry.account.commodities, entry.commodity, entry.amount);
 	entry.account.booking.storeLot(
 		entry.account,
 		{
 			date: new Date(record.date),
 			amount: new Big(entry.amount),
-			currency: entry.currency,
+			commodity: entry.commodity,
 			total_cost_amount: entry.cost_total_amount,
 			cost_amount: entry.cost_amount.abs(),
-			cost_currency: entry.cost_currency,
+			cost_commodity: entry.cost_commodity,
 		},
 		record.line
 	);
 
 	return {
-		[entry.cost_currency]: entry.cost_total_amount,
+		[entry.cost_commodity]: entry.cost_total_amount,
 	};
 }
 
 function postPricedReduction(record, entry) {
 	const costBasis = entry.account.booking.consumeCostBasis(
 		entry.account,
-		entry.currency,
+		entry.commodity,
 		entry.amount.abs(),
 		record.line
 	);
-	addAmount(entry.account.currencies, entry.currency, entry.amount);
+	addAmount(entry.account.commodities, entry.commodity, entry.amount);
 
 	return Object.fromEntries(
-		Object.entries(costBasis).map(([currency, amount]) => [currency, amount.times(-1)])
+		Object.entries(costBasis).map(([commodity, amount]) => [commodity, amount.times(-1)])
 	);
 }
 
-function addAmount(target, currency, amount) {
-	target[currency] ??= new Big(0);
-	target[currency] = target[currency].plus(amount);
+function addAmount(target, commodity, amount) {
+	target[commodity] ??= new Big(0);
+	target[commodity] = target[commodity].plus(amount);
 }
 
 function accumulateAmounts(target, source) {
-	Object.entries(source).forEach(([currency, amount]) => {
-		addAmount(target, currency, amount);
+	Object.entries(source).forEach(([commodity, amount]) => {
+		addAmount(target, commodity, amount);
 	});
 }
 
@@ -509,18 +509,18 @@ function recomputeRollups(accounts) {
 
 function buildAccountInventory(account) {
 	const inventory = {
-		currencies: {},
+		commodities: {},
 		lots: {},
 	};
 
-	accumulateAmounts(inventory.currencies, account.currencies);
+	accumulateAmounts(inventory.commodities, account.commodities);
 	Object.entries(account.lots).forEach(([commodity, lots]) => {
 		inventory.lots[commodity] = [...lots];
 	});
 
 	account.children.forEach(child => {
 		const childInventory = buildAccountInventory(child);
-		accumulateAmounts(inventory.currencies, childInventory.currencies);
+		accumulateAmounts(inventory.commodities, childInventory.commodities);
 
 		Object.entries(childInventory.lots).forEach(([commodity, lots]) => {
 			inventory.lots[commodity] ??= [];
