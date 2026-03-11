@@ -107,6 +107,22 @@ test('unit prices on buys balance using their implied total price', () => {
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND[0].cost_amount.toString(), '30');
 });
 
+test('total prices on buys keep the exact transaction total', () => {
+	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Bonds FIFO
+
+	2001-01-01 "buy"
+		Assets:Bonds 13 DEMOBOND @@ 200 EUR
+		Assets:Cash -200 EUR
+	`);
+
+	assert.equal(accountById(accounts, 'Assets:Cash').currencies.EUR.toString(), '-200');
+	assert.equal(accountById(accounts, 'Assets:Bonds').lots.DEMOBOND[0].amount.toString(), '13');
+	assert.equal(accountById(accounts, 'Assets:Bonds').lots.DEMOBOND[0].total_cost_amount.toString(), '200');
+	assert.equal(accountById(accounts, 'Assets:Bonds').lots.DEMOBOND[0].cost_amount.toString(), '15.38461538461538461538');
+});
+
 test('AVG sales infer gains from weighted average cost and keep one aggregate lot', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash

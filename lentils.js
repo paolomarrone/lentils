@@ -37,11 +37,10 @@ const AVG_BOOKING = {
 		}
 
 		const totalAmount = current.amount.plus(lot.amount);
-		const totalCost = current.amount.times(current.cost_amount).plus(
-			lot.amount.times(lot.cost_amount)
-		);
+		const totalCost = current.total_cost_amount.plus(lot.total_cost_amount);
 
 		current.amount = totalAmount;
+		current.total_cost_amount = totalCost;
 		current.cost_amount = totalCost.div(totalAmount);
 		current.date = lot.date;
 	},
@@ -61,13 +60,18 @@ const AVG_BOOKING = {
 			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${currency}`);
 		}
 
+		const costBasisAmount = quantity.times(lot.total_cost_amount).div(lot.amount);
 		lot.amount = lot.amount.minus(quantity);
+		lot.total_cost_amount = lot.total_cost_amount.minus(costBasisAmount);
+
 		if (lot.amount.eq(0)) {
 			delete account.lots[currency];
+		} else {
+			lot.cost_amount = lot.total_cost_amount.div(lot.amount);
 		}
 
 		return {
-			[lot.cost_currency]: quantity.times(lot.cost_amount),
+			[lot.cost_currency]: costBasisAmount,
 		};
 	},
 };
@@ -99,16 +103,20 @@ const FIFO_BOOKING = {
 				continue;
 			}
 
-			addAmount(costBasis, lot.cost_currency, consumed.times(lot.cost_amount));
-			lot.amount = lot.amount.minus(consumed);
-			remaining = remaining.minus(consumed);
+				const costBasisAmount = lot.total_cost_amount.times(consumed).div(lot.amount);
 
-			if (lot.amount.eq(0)) {
-				lots.splice(i, 1);
-			} else {
-				i++;
+				addAmount(costBasis, lot.cost_currency, costBasisAmount);
+				lot.total_cost_amount = lot.total_cost_amount.minus(costBasisAmount);
+				lot.amount = lot.amount.minus(consumed);
+				remaining = remaining.minus(consumed);
+
+				if (lot.amount.eq(0)) {
+					lots.splice(i, 1);
+				} else {
+					lot.cost_amount = lot.total_cost_amount.div(lot.amount);
+					i++;
+				}
 			}
-		}
 
 		if (!lots.length) {
 			delete account.lots[currency];
@@ -218,16 +226,25 @@ function parse(input) {
 					throw new Error('entry for no record');
 				}
 
+				const amount = groups.entry_amount ? new Big(groups.entry_amount) : undefined;
+				const priceAmount = groups.entry_price_amount ? new Big(groups.entry_price_amount) : undefined;
+				const usesTotalPrice = groups.entry_price_kind === '@@';
+
 				statement.entries.push({
 					account: groups.entry_account,
-					amount: groups.entry_amount ? new Big(groups.entry_amount) : undefined,
+					amount,
 					currency: groups.entry_currency,
-					cost_amount: groups.entry_price_amount
-						? groups.entry_price_kind === '@@'
-							? new Big(groups.entry_amount).eq(0)
-								? new Big(groups.entry_price_amount)
-								: new Big(groups.entry_price_amount).div(new Big(groups.entry_amount).abs())
-							: new Big(groups.entry_price_amount)
+					cost_amount: priceAmount
+						? usesTotalPrice
+							? amount.eq(0)
+								? priceAmount
+								: priceAmount.div(amount.abs())
+							: priceAmount
+						: undefined,
+					cost_total_amount: priceAmount
+						? usesTotalPrice
+							? priceAmount
+							: priceAmount.times(amount.abs())
 						: undefined,
 					cost_currency: groups.entry_price_currency,
 				});
@@ -447,6 +464,7 @@ function postPricedIncrease(record, entry) {
 			date: new Date(record.date),
 			amount: new Big(entry.amount),
 			currency: entry.currency,
+			total_cost_amount: entry.cost_total_amount,
 			cost_amount: entry.cost_amount.abs(),
 			cost_currency: entry.cost_currency,
 		},
@@ -454,7 +472,7 @@ function postPricedIncrease(record, entry) {
 	);
 
 	return {
-		[entry.cost_currency]: entry.cost_amount.times(entry.amount.abs()),
+		[entry.cost_currency]: entry.cost_total_amount,
 	};
 }
 
