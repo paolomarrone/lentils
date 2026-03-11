@@ -2,9 +2,6 @@ import Big from './big.mjs';
 
 const ROOT_ACCOUNT_IDS = ['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities'];
 const DEFAULT_BOOKING_METHOD = 'AVG';
-function lotBucket(account, commodity) {
-	return account.lots[commodity] ?? [];
-}
 
 function ensureLotBucket(account, commodity) {
 	account.lots[commodity] ??= [];
@@ -46,7 +43,7 @@ const AVG_BOOKING = {
 	},
 
 	consumeCostBasis(account, commodity, quantity, line) {
-		const lots = lotBucket(account, commodity);
+		const lots = account.lots[commodity] ?? [];
 		if (!lots.length || !lots[0].amount.gt(0)) {
 			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${commodity}`);
 		}
@@ -82,7 +79,7 @@ const FIFO_BOOKING = {
 	},
 
 	consumeCostBasis(account, commodity, quantity, line) {
-		const lots = lotBucket(account, commodity);
+		const lots = account.lots[commodity] ?? [];
 		if (availableLotAmount(lots).lt(quantity)) {
 			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${commodity}`);
 		}
@@ -445,7 +442,7 @@ function settleEntry(record, entry) {
 
 function postUnpricedEntry(record, entry) {
 	if (entry.amount.lt(0)) {
-		if (availableLotAmount(lotBucket(entry.account, entry.commodity)).gt(0)) {
+		if (availableLotAmount(entry.account.lots[entry.commodity] ?? []).gt(0)) {
 			throw new Error(`${record.line}: selling lots without an explicit price is not supported yet`);
 		}
 	}
