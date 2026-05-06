@@ -180,6 +180,51 @@ test('unit prices on sales are accepted and still infer gains from cost basis', 
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND, undefined);
 });
 
+test('priced sales reject proceeds that do not match the sale price', () => {
+	const ledger = parseLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+	2000-01-01 open Income:CapitalGain
+
+	2001-01-01 "buy"
+		Assets:Etfs 10 DEMOFUND @ 10 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "sell"
+		Assets:Etfs -5 DEMOFUND @@ 100 EUR
+		Assets:Cash 90 EUR
+		Income:CapitalGain
+	`);
+
+	assertMessage(() => balance(ledger), /sale proceeds mismatch/);
+});
+
+test('priced sales allow fees to explain the difference between net cash and gross proceeds', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets:Cash
+	2000-01-01 open Assets:Etfs AVG
+	2000-01-01 open Expenses:Fees
+	2000-01-01 open Income:CapitalGain
+
+	2001-01-01 "buy"
+		Assets:Etfs 10 DEMOFUND @ 10 EUR
+		Assets:Cash -100 EUR
+
+	2001-01-02 "sell"
+		Assets:Etfs -5 DEMOFUND @@ 100 EUR
+		Assets:Cash 98 EUR
+		Expenses:Fees 2 EUR
+		Income:CapitalGain
+	`);
+
+	const sale = statements.filter(statement => statement.type === 'record').at(-1);
+
+	assert.equal(sale.entries[3].amount.toString(), '-50');
+	assert.equal(accountById(accounts, 'Assets:Cash').commodities.EUR.toString(), '-2');
+	assert.equal(accountById(accounts, 'Expenses:Fees').commodities.EUR.toString(), '2');
+	assert.equal(accountById(accounts, 'Income:CapitalGain').commodities.EUR.toString(), '-50');
+});
+
 test('FIFO sales consume the oldest lots first', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash

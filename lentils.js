@@ -410,6 +410,8 @@ function balance(ledger) {
 			if (remaining.length) {
 				throw new Error(`${statement.line}: doesn't balance to 0 (${remaining.join(', ')})`);
 			}
+
+			validateSaleProceeds(statement);
 			continue;
 		}
 
@@ -485,6 +487,44 @@ function postPricedReduction(record, entry) {
 	return Object.fromEntries(
 		Object.entries(costBasis).map(([commodity, amount]) => [commodity, amount.times(-1)])
 	);
+}
+
+function validateSaleProceeds(record) {
+	const residuals = {};
+	let hasPricedReduction = false;
+
+	record.entries.forEach(entry => {
+		if (!entry.commodity || isIncomeAccount(entry.account)) {
+			return;
+		}
+
+		if (!entry.cost_commodity) {
+			addAmount(residuals, entry.commodity, entry.amount);
+			return;
+		}
+
+		if (entry.amount.lt(0)) {
+			hasPricedReduction = true;
+		}
+
+		addAmount(residuals, entry.cost_commodity, entry.cost_total_amount.times(entry.amount.lt(0) ? -1 : 1));
+	});
+
+	if (!hasPricedReduction) {
+		return;
+	}
+
+	const remaining = Object.entries(residuals)
+		.filter(([, amount]) => !amount.eq(0))
+		.map(([commodity, amount]) => `${amount.toString()} ${commodity}`);
+
+	if (remaining.length) {
+		throw new Error(`${record.line}: sale proceeds mismatch (${remaining.join(', ')})`);
+	}
+}
+
+function isIncomeAccount(account) {
+	return account.id === 'Income' || account.id.startsWith('Income:');
 }
 
 function addAmount(target, commodity, amount) {
