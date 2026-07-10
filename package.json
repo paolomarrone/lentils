@@ -19,6 +19,9 @@
   "author": "Paolo Marrone",
   "type": "module",
   "main": "lentils-cli.js",
+  "bin": {
+    "lentils": "./lentils-cli.js"
+  },
   "directories": {
     "test": "tests"
   },
