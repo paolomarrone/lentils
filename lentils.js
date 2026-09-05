@@ -84,7 +84,7 @@ const FIFO_BOOKING = {
 			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${commodity}`);
 		}
 
-		const costBasis = {};
+		const costBasis = Object.create(null);
 		let remaining = quantity;
 
 		for (let i = 0; i < lots.length && remaining.gt(0); ) {
@@ -128,7 +128,7 @@ const BOOKING_METHODS = {
 };
 
 const grammar = (() => {
-	const date       = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:(?:\d\d(?::\d\d)?)?)?/.source;
+	const date       = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:\d\d(?::\d\d)?)?/.source;
 	const account    = /\w+(?::\w+)*/.source;
 	const number     = /(?:\+|-)?\d+(?:\.\d+)?/.source;
 	const commodity  = /[\w\$\£\€\.]+/.source;
@@ -205,7 +205,7 @@ function parse(input) {
 				statement = {
 					type: 'balance',
 					account: groups.bal_account,
-					amount: new Big(groups.bal_amount),
+					amount: new Big(groups.bal_amount.replace(/^\+/, '')),
 					commodity: groups.bal_commodity,
 				};
 			}
@@ -223,8 +223,8 @@ function parse(input) {
 					throw new Error('entry for no record');
 				}
 
-				const amount = groups.entry_amount ? new Big(groups.entry_amount) : undefined;
-				const priceAmount = groups.entry_price_amount ? new Big(groups.entry_price_amount) : undefined;
+				const amount = groups.entry_amount ? new Big(groups.entry_amount.replace(/^\+/, '')) : undefined;
+				const priceAmount = groups.entry_price_amount ? new Big(groups.entry_price_amount.replace(/^\+/, '')) : undefined;
 				const usesTotalPrice = groups.entry_price_kind === '@@';
 
 				statement.entries.push({
@@ -253,7 +253,12 @@ function parse(input) {
 
 			statement.line = i + 1;
 			if (groups.date) {
-				statement.date = new Date(groups.date);
+				const [day, time = '00:00:00'] = groups.date.split(/\s+/);
+				const iso = `${day}T${time.padEnd(8, ':00')}.000Z`;
+				statement.date = new Date(iso);
+				if (isNaN(statement.date) || statement.date.toISOString() !== iso) {
+					throw new Error('Invalid date');
+				}
 			}
 			statements.push(statement);
 		} catch (error) {
@@ -283,8 +288,8 @@ function createAccount(id, bookingMethod, parent) {
 		parent,
 		children: [],
 		open: true,
-		commodities: {},
-		lots: {},
+		commodities: Object.create(null),
+		lots: Object.create(null),
 		rolled: undefined,
 	};
 }
@@ -310,10 +315,14 @@ function bindAccounts(options, statements) {
 				throw new Error(`${statement.line}: ${id} opening an orphan account`);
 			}
 
-			const account = createAccount(id, statement.booking_method ?? parent.booking_method, parent);
+			const account = accountsById[id] ?? createAccount(id, statement.booking_method ?? parent.booking_method, parent);
+			if (statement.booking_method && statement.booking_method !== account.booking_method) {
+				throw new Error(`${statement.line}: cannot change booking method for ${id}`);
+			}
+			if (!accountsById[id]) parent.children.push(account);
+			account.open = true;
 			accountsById[id] = account;
 			statement.account = account;
-			parent.children.push(account);
 			break;
 		}
 		case 'close': {
@@ -360,8 +369,8 @@ function balance(ledger) {
 	const { statements, accounts } = ledger;
 
 	accounts.forEach(account => {
-		account.commodities = {};
-		account.lots = {};
+		account.commodities = Object.create(null);
+		account.lots = Object.create(null);
 		account.rolled = undefined;
 	});
 
@@ -369,7 +378,7 @@ function balance(ledger) {
 		const statement = statements[i];
 
 		if (statement.type === 'record') {
-			const residuals = {};
+			const residuals = Object.create(null);
 			let balancingEntry;
 
 			for (let e = 0; e < statement.entries.length; e++) {
@@ -490,7 +499,7 @@ function postPricedReduction(record, entry) {
 }
 
 function validateSaleProceeds(record) {
-	const residuals = {};
+	const residuals = Object.create(null);
 	let hasPricedReduction = false;
 
 	record.entries.forEach(entry => {
@@ -546,8 +555,8 @@ function recomputeRollups(accounts) {
 
 function buildAccountInventory(account) {
 	const inventory = {
-		commodities: {},
-		lots: {},
+		commodities: Object.create(null),
+		lots: Object.create(null),
 	};
 
 	accumulateAmounts(inventory.commodities, account.commodities);

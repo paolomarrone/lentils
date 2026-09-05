@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { format } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 import { run } from '../lentils-cli.js';
 
@@ -42,4 +44,40 @@ option "booking_method" "FIFO"
 	} finally {
 		rmSync(tempDir, { recursive: true, force: true });
 	}
+});
+
+test('CLI runs through an installed-style symlink', () => {
+	const tempDir = mkdtempSync(join(tmpdir(), 'lentils-cli-'));
+	try {
+		const bin = join(tempDir, 'lentils');
+		symlinkSync(fileURLToPath(new URL('../lentils-cli.js', import.meta.url)), bin);
+		const result = spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8' });
+		assert.equal(result.status, 0);
+		assert.equal(result.stderr, '');
+		assert.match(result.stdout, /Usage:/);
+	} finally {
+		rmSync(tempDir, { recursive: true, force: true });
+	}
+});
+
+test('CLI reports file read failures and returns an error code', () => {
+	const errors = [];
+	const failure = new Error('permission denied');
+	const result = run(['balance', 'unreadable.lentils'], {
+		existsSync: () => true,
+		readFileSync: () => { throw failure; },
+		error: error => errors.push(error),
+	});
+
+	assert.equal(result, 1);
+	assert.deepEqual(errors, [failure]);
+});
+
+test('CLI can be imported from stdin without running a command', () => {
+	const result = spawnSync(process.execPath, ['--input-type=module', '-'], {
+		input: `import { run } from ${JSON.stringify(new URL('../lentils-cli.js', import.meta.url).href)}; console.log(typeof run);`,
+		encoding: 'utf8',
+	});
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stdout, 'function\n');
 });

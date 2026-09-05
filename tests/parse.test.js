@@ -9,7 +9,7 @@ test('open accounts default to the AVG booking method', () => {
 		`);
 
 	assert.equal(accountById(accounts, 'Assets:Etfs').booking_method, 'AVG');
-	assert.deepEqual(accountById(accounts, 'Assets:Etfs').commodities, {});
+	assert.deepEqual(Object.keys(accountById(accounts, 'Assets:Etfs').commodities), []);
 });
 
 test('global booking_method option applies to accounts without an explicit override', () => {
@@ -195,4 +195,35 @@ test('parse rejects balance assertions on closed accounts', () => {
 		`),
 		/balancing invalid account/
 	);
+});
+
+test('parse rejects invalid calendar dates and times at their source line', () => {
+	for (const date of [
+		'2000-99-99', '2025-02-30', '1900-02-29', '2025-04-31', '2025-00-01', '2025-01-00',
+		'2025-01-01 24:00', '2025-01-01 12:60', '2025-01-01 12:00:60', '2025-01-01 12:',
+	]) {
+		assertMessage(() => parseLedger(`; comment\n${date} "invalid"`), /Parsing error at line 2:.*Invalid (date|line)/);
+	}
+});
+
+test('parse accepts leap days and sorts dates and times consistently', () => {
+	const { statements } = parseLedger(`
+		2000-02-29 00:30:01 "third"
+		2000-02-29 00:30 "second"
+		2000-02-29 "first"
+	`);
+
+	assert.deepEqual(statements.map(statement => statement.date.toISOString()), [
+		'2000-02-29T00:00:00.000Z',
+		'2000-02-29T00:30:00.000Z',
+		'2000-02-29T00:30:01.000Z',
+	]);
+});
+
+test('reopening an account cannot change its booking method', () => {
+	assertMessage(() => parseLedger(`
+		2000-01-01 open Assets:Etfs FIFO
+		2000-01-02 close Assets:Etfs
+		2000-01-03 open Assets:Etfs AVG
+	`), /cannot change booking method/);
 });

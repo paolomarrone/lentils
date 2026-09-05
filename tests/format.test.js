@@ -88,3 +88,19 @@ test('rolled-up inventories are updated for every root touched by a record', () 
 	assert.equal(format_account_inventory(accountById(accounts, 'Assets').rolled), '100 EUR');
 	assert.equal(format_account_inventory(accountById(accounts, 'Income').rolled), '-100 EUR');
 });
+
+test('inventories retain unpriced units alongside lots of the same commodity', () => {
+	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets:Stock
+		2000-01-02 "unpriced units"
+			Assets:Stock 5 ABC
+			Assets -2 ABC
+			Equity -3 ABC
+		2000-01-03 "priced units"
+			Assets:Stock 10 ABC @ 2 EUR
+			Equity -20 EUR
+	`);
+
+	assert.equal(format_account_inventory(accountById(accounts, 'Assets:Stock')), '5 ABC | 10 ABC @ 2 EUR (2000-01-03)');
+	assert.equal(format_account_inventory(accountById(accounts, 'Assets').rolled), '3 ABC | 10 ABC @ 2 EUR (2000-01-03)');
+});

@@ -1,15 +1,17 @@
 function format_account_inventory(account) {
 	const rendered = [];
 	const balance_commodities = Object.keys(account.commodities ?? {}).sort();
-	const lot_commodities = new Set(Object.keys(account.lots ?? {}));
 
 	for (let i = 0; i < balance_commodities.length; i++) {
 		const commodity = balance_commodities[i];
-		if (lot_commodities.has(commodity) || account.commodities[commodity].eq(0)) {
+		const amount = (account.lots?.[commodity] ?? []).reduce(
+			(remaining, lot) => remaining.minus(lot.amount), account.commodities[commodity]
+		);
+		if (amount.eq(0)) {
 			continue;
 		}
 
-		rendered.push(format_amount(account.commodities[commodity], commodity));
+		rendered.push(format_amount(amount, commodity));
 	}
 
 	const commodities = Object.keys(account.lots ?? {}).sort();

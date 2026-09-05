@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import fs from 'fs';
-import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { parse, balance, recomputeRollups } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
@@ -38,9 +37,8 @@ function run(args, io = {}) {
 		return 1;
 	}
 
-	const input = readFileSync(filePath, 'utf-8');
-
 	try {
+		const input = readFileSync(filePath, 'utf-8');
 		const ledger = parse(input);
 		const { statements, accounts, options } = ledger;
 
@@ -63,7 +61,8 @@ function run(args, io = {}) {
 }
 
 function is_main_module() {
-	return process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+	const entry = process.argv[1];
+	return entry && fs.existsSync(entry) && fs.realpathSync(entry) === fs.realpathSync(fileURLToPath(import.meta.url));
 }
 
 if (is_main_module()) {

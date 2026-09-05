@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { balance } from '../lentils.js';
+import { balance, recomputeRollups } from '../lentils.js';
 import { parseLedger, parseAndBalanceLedger, accountById, assertMessage } from './helpers.js';
 
 test('fills a missing posting from the transaction residual', () => {
@@ -390,4 +390,83 @@ test('balance rejects AVG lots priced in different commodities', () => {
 	`);
 
 	assertMessage(() => balance(ledger), /cannot average DEMOFUND lots priced in different commodities/);
+});
+
+test('reopened accounts retain balances and lots across repeated calculations', () => {
+	const ledger = parseLedger(`
+		2000-01-01 open Assets:Broker
+		2000-01-01 open Assets:Broker:Etfs FIFO
+		2000-01-02 "buy"
+			Assets:Broker:Etfs 2 ABC @ 10 EUR
+			Assets:Broker -20 EUR
+		2000-01-03 close Assets:Broker:Etfs
+		2000-01-03 close Assets:Broker
+		2000-01-04 open Assets:Broker
+		2000-01-04 open Assets:Broker:Etfs
+		2000-01-05 "buy more"
+			Assets:Broker:Etfs 1 ABC @ 20 EUR
+			Assets:Broker -20 EUR
+		2000-01-06 "sell"
+			Assets:Broker:Etfs -1 ABC @ 30 EUR
+			Assets:Broker 30 EUR
+			Income
+		2000-01-07 balance Assets:Broker -10 EUR
+		2000-01-07 balance Assets:Broker:Etfs 2 ABC
+	`);
+
+	for (let i = 0; i < 2; i++) {
+		balance(ledger);
+		recomputeRollups(ledger.accounts);
+		const root = accountById(ledger.accounts, 'Assets');
+		const broker = accountById(ledger.accounts, 'Assets:Broker');
+		const etfs = accountById(ledger.accounts, 'Assets:Broker:Etfs');
+		assert.equal(broker.commodities.EUR.toString(), '-10');
+		assert.equal(root.rolled.commodities.EUR.toString(), '-10');
+		assert.equal(root.rolled.commodities.ABC.toString(), '2');
+		assert.equal(accountById(ledger.accounts, 'Income').commodities.EUR.toString(), '-20');
+		assert.deepEqual(etfs.lots.ABC.map(lot => lot.total_cost_amount.toString()), ['10', '20']);
+		assert.equal(root.children.length, 1);
+		assert.equal(broker.children.length, 1);
+	}
+});
+
+test('explicit plus signs work in quantities, prices, and balance assertions', () => {
+	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 "buy at unit price"
+			Assets +2 ABC @ +10 EUR
+			Equity -20 EUR
+		2000-01-02 "buy at total price"
+			Assets +1 ABC @@ +20 EUR
+			Equity -20 EUR
+		2000-01-03 balance Assets +3 ABC
+	`);
+
+	assert.equal(accountById(accounts, 'Assets').lots.ABC[0].total_cost_amount.toString(), '40');
+});
+
+test('prototype property names work as units and cost commodities', () => {
+	for (const method of ['AVG', 'FIFO']) {
+		for (const commodity of ['constructor', '__proto__', 'toString']) {
+			const ledger = parseLedger(`
+				2000-01-01 open Assets:Stock ${method}
+				2000-01-01 balance Assets:Stock 0 ${commodity}
+				2000-01-02 "buy"
+					Assets:Stock 2 ${commodity} @ 10 ${commodity}
+					Equity
+				2000-01-03 "sell"
+					Assets:Stock -1 ${commodity} @ 15 ${commodity}
+					Assets 15 ${commodity}
+					Income
+				2000-01-04 balance Assets:Stock 1 ${commodity}
+			`);
+
+			for (let i = 0; i < 2; i++) {
+				balance(ledger);
+				recomputeRollups(ledger.accounts);
+				assert.equal(accountById(ledger.accounts, 'Assets').rolled.commodities[commodity].toString(), '16');
+				assert.equal(accountById(ledger.accounts, 'Assets:Stock').lots[commodity][0].total_cost_amount.toString(), '10');
+				assert.equal(accountById(ledger.accounts, 'Income').commodities[commodity].toString(), '-5');
+			}
+		}
+	}
 });
