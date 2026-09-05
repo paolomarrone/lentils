@@ -39,88 +39,42 @@ const AVG_BOOKING = {
 		current.amount = totalAmount;
 		current.total_cost_amount = totalCost;
 		current.cost_amount = totalCost.div(totalAmount);
-		current.date = lot.date;
-	},
-
-	consumeCostBasis(account, commodity, quantity, line) {
-		const lots = account.lots[commodity] ?? [];
-		if (!lots.length || !lots[0].amount.gt(0)) {
-			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${commodity}`);
-		}
-
-		if (lots.length !== 1) {
-			throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
-		}
-
-		const lot = lots[0];
-		if (lot.amount.lt(quantity)) {
-			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${commodity}`);
-		}
-
-		const costBasisAmount = quantity.times(lot.total_cost_amount).div(lot.amount);
-		lot.amount = lot.amount.minus(quantity);
-		lot.total_cost_amount = lot.total_cost_amount.minus(costBasisAmount);
-
-		if (lot.amount.eq(0)) {
-			delete account.lots[commodity];
-		} else {
-			lot.cost_amount = lot.total_cost_amount.div(lot.amount);
-		}
-
-		return {
-			[lot.cost_commodity]: costBasisAmount,
-		};
+		current.date = new Date(Math.max(current.date, lot.date));
 	},
 };
 
 const FIFO_BOOKING = {
 	storeLot(account, lot) {
-		ensureLotBucket(account, lot.commodity).push(lot);
-	},
-
-	consumeCostBasis(account, commodity, quantity, line) {
-		const lots = account.lots[commodity] ?? [];
-		if (availableLotAmount(lots).lt(quantity)) {
-			throw new Error(`${line}: insufficient lots in ${account.id} to sell ${quantity.toString()} ${commodity}`);
-		}
-
-		const costBasis = Object.create(null);
-		let remaining = quantity;
-
-		for (let i = 0; i < lots.length && remaining.gt(0); ) {
-			const lot = lots[i];
-			if (!lot.amount.gt(0)) {
-				lots.splice(i, 1);
-				continue;
-			}
-
-			const consumed = lot.amount.lt(remaining) ? lot.amount : remaining;
-			if (consumed.eq(0)) {
-				i++;
-				continue;
-			}
-
-				const costBasisAmount = lot.total_cost_amount.times(consumed).div(lot.amount);
-
-				addAmount(costBasis, lot.cost_commodity, costBasisAmount);
-				lot.total_cost_amount = lot.total_cost_amount.minus(costBasisAmount);
-				lot.amount = lot.amount.minus(consumed);
-				remaining = remaining.minus(consumed);
-
-				if (lot.amount.eq(0)) {
-					lots.splice(i, 1);
-				} else {
-					lot.cost_amount = lot.total_cost_amount.div(lot.amount);
-					i++;
-				}
-			}
-
-		if (!lots.length) {
-			delete account.lots[commodity];
-		}
-		return costBasis;
+		const lots = ensureLotBucket(account, lot.commodity);
+		lots.push(lot);
+		lots.sort((left, right) => left.date - right.date);
 	},
 };
+
+function consumeLots(lots, commodity, quantity, line) {
+	if (availableLotAmount(lots).lt(quantity)) {
+		throw new Error(`${line}: insufficient lots to book ${quantity.toString()} ${commodity}`);
+	}
+
+	const consumed = [];
+	while (quantity.gt(0)) {
+		const lot = lots[0];
+		const amount = lot.amount.lt(quantity) ? lot.amount : quantity;
+		const total = amount.eq(lot.amount)
+			? lot.total_cost_amount
+			: lot.total_cost_amount.times(amount).div(lot.amount);
+		consumed.push({ ...lot, amount, total_cost_amount: total, cost_amount: total.div(amount) });
+		lot.amount = lot.amount.minus(amount);
+		lot.total_cost_amount = lot.total_cost_amount.minus(total);
+		quantity = quantity.minus(amount);
+		if (lot.amount.eq(0)) {
+			lots.shift();
+		} else {
+			lot.cost_amount = lot.total_cost_amount.div(lot.amount);
+		}
+	}
+	return consumed;
+}
 
 const BOOKING_METHODS = {
 	AVG: AVG_BOOKING,
@@ -148,11 +102,22 @@ const grammar = (() => {
 		`)${endline}|` +
 		`^((?<entry_account>${account})` +
 			`(${s}(?<entry_amount>${number})${s}(?<entry_commodity>${commodity})` +
+				`(?:${s}(?<entry_cost_kind>\\{\\{?)\\s*(?:(?<entry_cost_amount>${number})${s}(?<entry_cost_commodity>${commodity})\\s*)?(?<entry_cost_end>\\}\\}?))?` +
 				`(${s}(?<entry_price_kind>@@|@)${s}(?<entry_price_amount>${number})${s}(?<entry_price_commodity>${commodity}))?` +
 			`)?` +
 		`)${endline}`
 	);
 })();
+
+function parseValuation(quantity, number, commodity, total) {
+	if (!number) return undefined;
+	const amount = new Big(number.replace(/^\+/, ''));
+	return {
+		amount: total && !quantity.eq(0) ? amount.div(quantity.abs()) : amount,
+		total_amount: total ? amount : amount.times(quantity.abs()),
+		commodity,
+	};
+}
 
 function parse(input) {
 	const options = [];
@@ -224,26 +189,21 @@ function parse(input) {
 				}
 
 				const amount = groups.entry_amount ? new Big(groups.entry_amount.replace(/^\+/, '')) : undefined;
-				const priceAmount = groups.entry_price_amount ? new Big(groups.entry_price_amount.replace(/^\+/, '')) : undefined;
-				const usesTotalPrice = groups.entry_price_kind === '@@';
+				if (groups.entry_cost_kind && (
+					groups.entry_cost_kind.length !== groups.entry_cost_end.length ||
+					groups.entry_cost_kind === '{{' && !groups.entry_cost_amount
+				)) {
+					throw new Error('Invalid cost');
+				}
 
 				statement.entries.push({
 					account: groups.entry_account,
 					amount,
 					commodity: groups.entry_commodity,
-					cost_amount: priceAmount
-						? usesTotalPrice
-							? amount.eq(0)
-								? priceAmount
-								: priceAmount.div(amount.abs())
-							: priceAmount
+					cost: groups.entry_cost_kind
+						? parseValuation(amount, groups.entry_cost_amount, groups.entry_cost_commodity, groups.entry_cost_kind === '{{') ?? {}
 						: undefined,
-					cost_total_amount: priceAmount
-						? usesTotalPrice
-							? priceAmount
-							: priceAmount.times(amount.abs())
-						: undefined,
-					cost_commodity: groups.entry_price_commodity,
+					price: parseValuation(amount, groups.entry_price_amount, groups.entry_price_commodity, groups.entry_price_kind === '@@'),
 				});
 				continue;
 			}
@@ -379,6 +339,8 @@ function balance(ledger) {
 
 		if (statement.type === 'record') {
 			const residuals = Object.create(null);
+			const transfers = Object.create(null);
+			const receivingEntries = [];
 			let balancingEntry;
 
 			for (let e = 0; e < statement.entries.length; e++) {
@@ -392,7 +354,18 @@ function balance(ledger) {
 					continue;
 				}
 
-				accumulateAmounts(residuals, settleEntry(statement, entry));
+				if (entry.cost && !entry.cost.commodity && entry.amount.gt(0)) {
+					receivingEntries.push(entry);
+					continue;
+				}
+				accumulateAmounts(residuals, settleEntry(statement, entry, transfers));
+			}
+
+			for (const entry of receivingEntries) {
+				accumulateAmounts(residuals, settleEntry(statement, entry, transfers));
+			}
+			if (Object.values(transfers).some(lots => lots.length)) {
+				throw new Error(`${statement.line}: unmatched transfer; use matching {} postings or an explicit sale price`);
 			}
 
 			if (balancingEntry) {
@@ -408,7 +381,7 @@ function balance(ledger) {
 				statement.entries.splice(index, 1, ...entries);
 
 				for (let e = 0; e < entries.length; e++) {
-					accumulateAmounts(residuals, settleEntry(statement, entries[e]));
+					accumulateAmounts(residuals, settleEntry(statement, entries[e], transfers));
 				}
 			}
 
@@ -433,69 +406,47 @@ function balance(ledger) {
 	}
 }
 
-function settleEntry(record, entry) {
-	if (!entry.cost_commodity) {
-		return postUnpricedEntry(record, entry);
+function settleEntry(record, entry, transfers) {
+	const { account, amount, commodity, cost, price } = entry;
+	if ((cost || price) && amount.eq(0)) {
+		throw new Error(`${record.line}: costed or priced postings require non-zero units`);
+	}
+	if ([cost, price].some(value => value?.total_amount?.lt(0))) {
+		throw new Error(`${record.line}: costs and prices must be non-negative`);
 	}
 
-	if (entry.cost_amount.lt(0)) {
-		throw new Error(`${record.line}: prices must be positive`);
-	}
-
-	if (entry.amount.eq(0)) {
-		throw new Error(`${record.line}: priced postings require non-zero units`);
-	}
-
-	return entry.amount.gt(0)
-		? postPricedIncrease(record, entry)
-		: postPricedReduction(record, entry);
-}
-
-function postUnpricedEntry(record, entry) {
-	if (entry.amount.lt(0)) {
-		if (availableLotAmount(entry.account.lots[entry.commodity] ?? []).gt(0)) {
-			throw new Error(`${record.line}: selling lots without an explicit price is not supported yet`);
+	const weights = Object.create(null);
+	if (cost) {
+		let lots;
+		if (cost.commodity) {
+			if (amount.lt(0)) throw new Error(`${record.line}: use {} for costed reductions`);
+			lots = [{ date: new Date(record.date), amount, commodity,
+				cost_amount: cost.amount, total_cost_amount: cost.total_amount, cost_commodity: cost.commodity }];
+		} else if (amount.lt(0)) {
+			const inventory = account.lots[commodity] ?? [];
+			lots = consumeLots(inventory, commodity, amount.abs(), record.line);
+			if (!inventory.length) delete account.lots[commodity];
+			if (!price) (transfers[commodity] ??= []).push(...lots);
+		} else {
+			if (price) throw new Error(`${record.line}: receiving transfers cannot have a price`);
+			lots = consumeLots(transfers[commodity] ?? [], commodity, amount, record.line);
 		}
+
+		for (const lot of lots) {
+			if (amount.gt(0)) account.booking.storeLot(account, lot, record.line);
+			addAmount(weights, lot.cost_commodity, lot.total_cost_amount.times(amount.lt(0) ? -1 : 1));
+		}
+	} else {
+		const held = availableLotAmount(account.lots[commodity] ?? []);
+		const uncosted = (account.commodities[commodity] ?? new Big(0)).minus(held);
+		if (amount.lt(0) && held.gt(0) && uncosted.lt(amount.abs())) {
+			throw new Error(`${record.line}: use {} to reduce costed holdings in ${account.id}`);
+		}
+		addAmount(weights, price?.commodity ?? commodity,
+			price ? price.total_amount.times(amount.lt(0) ? -1 : 1) : amount);
 	}
-
-	addAmount(entry.account.commodities, entry.commodity, entry.amount);
-	return {
-		[entry.commodity]: entry.amount,
-	};
-}
-
-function postPricedIncrease(record, entry) {
-	addAmount(entry.account.commodities, entry.commodity, entry.amount);
-	entry.account.booking.storeLot(
-		entry.account,
-		{
-			date: new Date(record.date),
-			amount: new Big(entry.amount),
-			commodity: entry.commodity,
-			total_cost_amount: entry.cost_total_amount,
-			cost_amount: entry.cost_amount.abs(),
-			cost_commodity: entry.cost_commodity,
-		},
-		record.line
-	);
-
-	return {
-		[entry.cost_commodity]: entry.cost_total_amount,
-	};
-}
-
-function postPricedReduction(record, entry) {
-	const costBasis = entry.account.booking.consumeCostBasis(
-		entry.account,
-		entry.commodity,
-		entry.amount.abs(),
-		record.line
-	);
-	addAmount(entry.account.commodities, entry.commodity, entry.amount);
-
-	return Object.fromEntries(
-		Object.entries(costBasis).map(([commodity, amount]) => [commodity, amount.times(-1)])
-	);
+	addAmount(account.commodities, commodity, amount);
+	return weights;
 }
 
 function validateSaleProceeds(record) {
@@ -507,16 +458,15 @@ function validateSaleProceeds(record) {
 			return;
 		}
 
-		if (!entry.cost_commodity) {
-			addAmount(residuals, entry.commodity, entry.amount);
-			return;
-		}
-
-		if (entry.amount.lt(0)) {
+		if (entry.cost && entry.price && entry.amount.lt(0)) {
 			hasPricedReduction = true;
 		}
 
-		addAmount(residuals, entry.cost_commodity, entry.cost_total_amount.times(entry.amount.lt(0) ? -1 : 1));
+		// Unpriced {} postings transfer the same lots, so their costs cancel.
+		if (entry.cost && !entry.cost.commodity && !entry.price) return;
+		const value = entry.cost?.commodity ? entry.cost : entry.price;
+		addAmount(residuals, value?.commodity ?? entry.commodity,
+			value ? value.total_amount.times(entry.amount.lt(0) ? -1 : 1) : entry.amount);
 	});
 
 	if (!hasPricedReduction) {

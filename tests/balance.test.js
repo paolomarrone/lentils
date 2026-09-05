@@ -54,11 +54,11 @@ test('balance can be rerun without compounding balances or lots', () => {
 	2000-01-01 open Income:CapitalGain
 
 	2001-01-01 "buy"
-		Assets:Etfs 10 DEMOFUND @@ 100 EUR
+		Assets:Etfs 10 DEMOFUND {{100 EUR}}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "sell"
-		Assets:Etfs -5 DEMOFUND @@ 80 EUR
+		Assets:Etfs -5 DEMOFUND {} @@ 80 EUR
 		Assets:Cash 80 EUR
 		Income:CapitalGain
 	`);
@@ -78,11 +78,11 @@ test('AVG buys merge into one lot with an updated weighted price', () => {
 	2000-01-01 open Assets:Etfs AVG
 
 	2001-01-01 "buy 1"
-		Assets:Etfs 10 DEMOFUND @@ 100.00 EUR
+		Assets:Etfs 10 DEMOFUND {{100.00 EUR}}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "buy 2"
-		Assets:Etfs 10 DEMOFUND @@ 300.00 EUR
+		Assets:Etfs 10 DEMOFUND {{300.00 EUR}}
 		Assets:Cash -300 EUR
 	`);
 
@@ -92,13 +92,13 @@ test('AVG buys merge into one lot with an updated weighted price', () => {
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND[0].date.toISOString().slice(0, 10), '2001-01-02');
 });
 
-test('unit prices on buys balance using their implied total price', () => {
+test('unit costs on buys balance using their implied total cost', () => {
 	const { accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
 	2001-01-01 "buy"
-		Assets:Etfs 10 DEMOFUND @ 30 EUR
+		Assets:Etfs 10 DEMOFUND {30 EUR}
 		Assets:Cash -300 EUR
 	`);
 
@@ -107,13 +107,13 @@ test('unit prices on buys balance using their implied total price', () => {
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND[0].cost_amount.toString(), '30');
 });
 
-test('total prices on buys keep the exact transaction total', () => {
+test('total costs on buys keep the exact transaction total', () => {
 	const { accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Bonds FIFO
 
 	2001-01-01 "buy"
-		Assets:Bonds 13 DEMOBOND @@ 200 EUR
+		Assets:Bonds 13 DEMOBOND {{200 EUR}}
 		Assets:Cash -200 EUR
 	`);
 
@@ -130,15 +130,15 @@ test('AVG sales infer gains from weighted average cost and keep one aggregate lo
 	2000-01-01 open Income:CapitalGain
 
 	2001-01-01 "buy 1"
-		Assets:Etfs 10 DEMOFUND @@ 100.00 EUR
+		Assets:Etfs 10 DEMOFUND {{100.00 EUR}}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "buy 2"
-		Assets:Etfs 10 DEMOFUND @@ 300.00 EUR
+		Assets:Etfs 10 DEMOFUND {{300.00 EUR}}
 		Assets:Cash -300 EUR
 
 	2001-01-03 "sell"
-		Assets:Etfs -10 DEMOFUND @@ 500.00 EUR
+		Assets:Etfs -10 DEMOFUND {} @@ 500.00 EUR
 		Assets:Cash 500 EUR
 		Income:CapitalGain
 	`);
@@ -163,11 +163,11 @@ test('unit prices on sales are accepted and still infer gains from cost basis', 
 	2000-01-01 open Income:CapitalGain
 
 	2001-01-01 "buy"
-		Assets:Etfs 10 DEMOFUND @ 10 EUR
+		Assets:Etfs 10 DEMOFUND {10 EUR}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "sell"
-		Assets:Etfs -10 DEMOFUND @ 50 EUR
+		Assets:Etfs -10 DEMOFUND {} @ 50 EUR
 		Assets:Cash 500 EUR
 		Income:CapitalGain
 	`);
@@ -187,11 +187,11 @@ test('priced sales reject proceeds that do not match the sale price', () => {
 	2000-01-01 open Income:CapitalGain
 
 	2001-01-01 "buy"
-		Assets:Etfs 10 DEMOFUND @ 10 EUR
+		Assets:Etfs 10 DEMOFUND {10 EUR}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "sell"
-		Assets:Etfs -5 DEMOFUND @@ 100 EUR
+		Assets:Etfs -5 DEMOFUND {} @@ 100 EUR
 		Assets:Cash 90 EUR
 		Income:CapitalGain
 	`);
@@ -207,11 +207,11 @@ test('priced sales allow fees to explain the difference between net cash and gro
 	2000-01-01 open Income:CapitalGain
 
 	2001-01-01 "buy"
-		Assets:Etfs 10 DEMOFUND @ 10 EUR
+		Assets:Etfs 10 DEMOFUND {10 EUR}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "sell"
-		Assets:Etfs -5 DEMOFUND @@ 100 EUR
+		Assets:Etfs -5 DEMOFUND {} @@ 100 EUR
 		Assets:Cash 98 EUR
 		Expenses:Fees 2 EUR
 		Income:CapitalGain
@@ -232,15 +232,15 @@ test('FIFO sales consume the oldest lots first', () => {
 	2000-01-01 open Income:CapitalGain
 
 	2001-01-01 "buy 1"
-		Assets:Bonds 10 DEMOBOND @@ 100.00 EUR
+		Assets:Bonds 10 DEMOBOND {{100.00 EUR}}
 		Assets:Cash -100 EUR
 
 	2001-01-02 "buy 2"
-		Assets:Bonds 10 DEMOBOND @@ 300.00 EUR
+		Assets:Bonds 10 DEMOBOND {{300.00 EUR}}
 		Assets:Cash -300 EUR
 
 	2001-01-03 "sell"
-		Assets:Bonds -10 DEMOBOND @@ 500.00 EUR
+		Assets:Bonds -10 DEMOBOND {} @@ 500.00 EUR
 		Assets:Cash 500 EUR
 		Income:CapitalGain
 	`);
@@ -298,39 +298,39 @@ test('balance rejects mismatched balance assertions', () => {
 	assertMessage(() => balance(ledger), /balance mismatch/);
 });
 
-test('balance rejects negative total prices', () => {
+test('balance rejects negative total costs', () => {
 	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
 	2001-01-01 "buy"
-		Assets:Etfs 1 DEMOFUND @@ -10 EUR
+		Assets:Etfs 1 DEMOFUND {{-10 EUR}}
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /prices must be positive/);
+	assertMessage(() => balance(ledger), /costs and prices must be non-negative/);
 });
 
-test('balance rejects priced postings with zero units', () => {
+test('balance rejects costed postings with zero units', () => {
 	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
 	2001-01-01 "buy"
-		Assets:Etfs 0 DEMOFUND @@ 10 EUR
+		Assets:Etfs 0 DEMOFUND {{10 EUR}}
 		Assets:Cash -10 EUR
 	`);
 
 	assertMessage(() => balance(ledger), /priced postings require non-zero units/);
 });
 
-test('balance rejects selling lot-backed commodities without an explicit price', () => {
+test('balance rejects reducing costed holdings without braces', () => {
 	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
 	2001-01-01 "buy"
-		Assets:Etfs 1 DEMOFUND @@ 10 EUR
+		Assets:Etfs 1 DEMOFUND {{10 EUR}}
 		Assets:Cash -10 EUR
 
 	2001-01-02 "sell"
@@ -338,7 +338,7 @@ test('balance rejects selling lot-backed commodities without an explicit price',
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /selling lots without an explicit price is not supported yet/);
+	assertMessage(() => balance(ledger), /use \{\} to reduce costed holdings/);
 });
 
 test('balance rejects AVG sales that exceed the available lots', () => {
@@ -347,15 +347,15 @@ test('balance rejects AVG sales that exceed the available lots', () => {
 	2000-01-01 open Assets:Etfs AVG
 
 	2001-01-01 "buy"
-		Assets:Etfs 1 DEMOFUND @@ 10 EUR
+		Assets:Etfs 1 DEMOFUND {{10 EUR}}
 		Assets:Cash -10 EUR
 
 	2001-01-02 "sell"
-		Assets:Etfs -2 DEMOFUND @@ 20 EUR
+		Assets:Etfs -2 DEMOFUND {} @@ 20 EUR
 		Assets:Cash 20 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /insufficient lots in Assets:Etfs to sell 2 DEMOFUND/);
+	assertMessage(() => balance(ledger), /insufficient lots to book 2 DEMOFUND/);
 });
 
 test('balance rejects FIFO sales that exceed the available lots', () => {
@@ -364,15 +364,15 @@ test('balance rejects FIFO sales that exceed the available lots', () => {
 	2000-01-01 open Assets:Bonds FIFO
 
 	2001-01-01 "buy"
-		Assets:Bonds 1 DEMOBOND @@ 10 EUR
+		Assets:Bonds 1 DEMOBOND {{10 EUR}}
 		Assets:Cash -10 EUR
 
 	2001-01-02 "sell"
-		Assets:Bonds -2 DEMOBOND @@ 20 EUR
+		Assets:Bonds -2 DEMOBOND {} @@ 20 EUR
 		Assets:Cash 20 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /insufficient lots in Assets:Bonds to sell 2 DEMOBOND/);
+	assertMessage(() => balance(ledger), /insufficient lots to book 2 DEMOBOND/);
 });
 
 test('balance rejects AVG lots priced in different commodities', () => {
@@ -381,11 +381,11 @@ test('balance rejects AVG lots priced in different commodities', () => {
 	2000-01-01 open Assets:Etfs AVG
 
 	2001-01-01 "buy 1"
-		Assets:Etfs 1 DEMOFUND @@ 10 EUR
+		Assets:Etfs 1 DEMOFUND {{10 EUR}}
 		Assets:Cash -10 EUR
 
 	2001-01-02 "buy 2"
-		Assets:Etfs 1 DEMOFUND @@ 10 USD
+		Assets:Etfs 1 DEMOFUND {{10 USD}}
 		Assets:Cash -10 USD
 	`);
 
@@ -397,17 +397,17 @@ test('reopened accounts retain balances and lots across repeated calculations', 
 		2000-01-01 open Assets:Broker
 		2000-01-01 open Assets:Broker:Etfs FIFO
 		2000-01-02 "buy"
-			Assets:Broker:Etfs 2 ABC @ 10 EUR
+			Assets:Broker:Etfs 2 ABC {10 EUR}
 			Assets:Broker -20 EUR
 		2000-01-03 close Assets:Broker:Etfs
 		2000-01-03 close Assets:Broker
 		2000-01-04 open Assets:Broker
 		2000-01-04 open Assets:Broker:Etfs
 		2000-01-05 "buy more"
-			Assets:Broker:Etfs 1 ABC @ 20 EUR
+			Assets:Broker:Etfs 1 ABC {20 EUR}
 			Assets:Broker -20 EUR
 		2000-01-06 "sell"
-			Assets:Broker:Etfs -1 ABC @ 30 EUR
+			Assets:Broker:Etfs -1 ABC {} @ 30 EUR
 			Assets:Broker 30 EUR
 			Income
 		2000-01-07 balance Assets:Broker -10 EUR
@@ -430,13 +430,13 @@ test('reopened accounts retain balances and lots across repeated calculations', 
 	}
 });
 
-test('explicit plus signs work in quantities, prices, and balance assertions', () => {
+test('explicit plus signs work in quantities, costs, and balance assertions', () => {
 	const { accounts } = parseAndBalanceLedger(`
 		2000-01-01 "buy at unit price"
-			Assets +2 ABC @ +10 EUR
+			Assets +2 ABC {+10 EUR}
 			Equity -20 EUR
 		2000-01-02 "buy at total price"
-			Assets +1 ABC @@ +20 EUR
+			Assets +1 ABC {{+20 EUR}}
 			Equity -20 EUR
 		2000-01-03 balance Assets +3 ABC
 	`);
@@ -451,10 +451,10 @@ test('prototype property names work as units and cost commodities', () => {
 				2000-01-01 open Assets:Stock ${method}
 				2000-01-01 balance Assets:Stock 0 ${commodity}
 				2000-01-02 "buy"
-					Assets:Stock 2 ${commodity} @ 10 ${commodity}
+					Assets:Stock 2 ${commodity} {10 ${commodity}}
 					Equity
 				2000-01-03 "sell"
-					Assets:Stock -1 ${commodity} @ 15 ${commodity}
+					Assets:Stock -1 ${commodity} {} @ 15 ${commodity}
 					Assets 15 ${commodity}
 					Income
 				2000-01-04 balance Assets:Stock 1 ${commodity}

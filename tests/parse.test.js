@@ -84,7 +84,7 @@ test('parse sorts statements by date', () => {
 	assert.equal(statements[2].info, '"third"');
 });
 
-test('parse normalizes prices to per-unit costs', () => {
+test('parse normalizes prices independently of costs', () => {
 	const { statements } = parseLedger(`
 		2000-01-01 open Assets:Cash
 		2000-01-01 open Assets:Etfs
@@ -100,10 +100,12 @@ test('parse normalizes prices to per-unit costs', () => {
 
 	const records = statements.filter(statement => statement.type === 'record');
 
-	assert.equal(records[0].entries[0].cost_amount.toString(), '10');
-	assert.equal(records[0].entries[0].cost_commodity, 'EUR');
-	assert.equal(records[1].entries[0].cost_amount.toString(), '10');
-	assert.equal(records[1].entries[0].cost_commodity, 'EUR');
+	assert.equal(records[0].entries[0].price.amount.toString(), '10');
+	assert.equal(records[0].entries[0].price.commodity, 'EUR');
+	assert.equal(records[1].entries[0].price.amount.toString(), '10');
+	assert.equal(records[1].entries[0].price.commodity, 'EUR');
+	assert.equal(records[0].entries[0].cost, undefined);
+	assert.equal(records[1].entries[0].cost, undefined);
 });
 
 test('parse rejects invalid lines', () => {
@@ -226,4 +228,27 @@ test('reopening an account cannot change its booking method', () => {
 		2000-01-02 close Assets:Etfs
 		2000-01-03 open Assets:Etfs AVG
 	`), /cannot change booking method/);
+});
+
+test('costs, prices, and automatic lot booking are distinct annotations', () => {
+	const { statements } = parseLedger(`
+		2000-01-01 "buy"
+			Assets 3 ABC {{+100 EUR}} @ +40 EUR
+		2000-01-02 "sell"
+			Assets -2 ABC {} @@ +80 EUR
+	`);
+	const buy = statements[0].entries[0];
+	const sale = statements[1].entries[0];
+	assert.equal(buy.cost.total_amount.toString(), '100');
+	assert.equal(buy.cost.amount.toString(), '33.33333333333333333333');
+	assert.equal(buy.price.total_amount.toString(), '120');
+	assert.deepEqual(sale.cost, {});
+	assert.equal(sale.price.amount.toString(), '40');
+	assert.equal(sale.price.total_amount.toString(), '80');
+});
+
+test('parse rejects malformed or incomplete cost annotations', () => {
+	for (const annotation of ['{{}}', '{10 EUR}}', '{{10 EUR}', '{10}', '{EUR}', '{10 EUR} {20 EUR}', '@ 10 EUR {20 EUR}']) {
+		assertMessage(() => parseLedger(`2000-01-01 "bad"\nAssets 1 ABC ${annotation}`), /Parsing error at line 2/);
+	}
 });

@@ -1,0 +1,64 @@
+# Lentils
+
+A minimal plain-text double-entry accounting experiment.
+
+Run `node lentils-cli.js balance tests/test.lentils` to calculate a ledger, or
+`node lentils-cli.js parse tests/test.lentils` to inspect it. Run tests with `npm test`.
+
+Costs and transaction prices are separate:
+
+| Posting annotation | Meaning |
+| --- | --- |
+| `10 ABC {20 EUR}` | Acquire 10 units with a cost of 20 EUR each |
+| `10 ABC {{200 EUR}}` | Acquire 10 units with an exact total cost of 200 EUR |
+| `100 USD @ 0.9 EUR` | Convert at 0.9 EUR per USD, without creating lots |
+| `100 USD @@ 90 EUR` | Convert using an exact total of 90 EUR |
+| `-5 ABC {} @ 30 EUR` | Sell existing lots for 30 EUR per unit |
+| `-5 ABC {}` / `5 ABC {}` | Transfer existing lots between accounts |
+
+```text
+2026-01-01 open Assets:Cash
+2026-01-01 open Assets:Broker FIFO
+2026-01-01 open Assets:Other FIFO
+
+2026-01-02 "Opening cash"
+    Assets:Cash 1000 EUR
+    Equity -1000 EUR
+
+2026-01-03 "Exchange"
+    Assets:Cash 100 USD @ 0.9 EUR
+    Assets:Cash -90 EUR
+
+2026-01-04 "Spend converted currency"
+    Assets:Cash -20 USD
+    Expenses 20 USD
+
+2026-01-05 "Buy shares"
+    Assets:Broker 10 ABC {10 EUR}
+    Assets:Cash -100 EUR
+
+2026-01-06 "Move shares"
+    Assets:Broker -2 ABC {}
+    Assets:Other 2 ABC {}
+
+2026-01-07 "Sell transferred shares"
+    Assets:Other -1 ABC {} @ 15 EUR
+    Assets:Cash 15 EUR
+    Income
+```
+
+`{}` selects holdings using the source account's AVG or FIFO method. Transfers
+require explicit quantities and matching `{}` postings in the same transaction;
+the receiving posting may appear first. They retain total cost and acquisition
+dates. FIFO keeps the transferred lots; AVG merges them into the receiving
+account's average and retains the latest acquisition date. AVG is the default;
+use `option "booking_method" "FIFO"` to change it globally.
+
+Sales require `{} @ price` or `{} @@ total`. A blank Income posting infers the
+gain or loss from the consumed cost basis. Numeric costs are acquisition costs;
+selecting individual lots by cost or date is outside this subset. When both a
+numeric cost and a price are present, cost determines the posting's balance weight.
+
+**Migration:** investment purchases previously written with `@` or `@@` must use
+`{cost}` or `{{total cost}}`. Existing investment sales need `{}` before the price.
+`@` and `@@` alone now convert posting values without tracking cost basis.
