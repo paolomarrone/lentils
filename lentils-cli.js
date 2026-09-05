@@ -4,30 +4,33 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { parse, balance, recomputeRollups } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
+import { register } from './lentils-register.js';
 
 const usage = `
-	Usage: lentils-cli <command> <file>
+	Usage: lentils-cli <command> <file> [account]
 	Commands:
-	  parse   Parse the ledger file and show parsed transactions
-	  balance Compute and display account balances
-	  help	  Show this help message
+	  parse    Parse the ledger file and show parsed transactions
+	  balance  Compute and display account balances
+	  register Show postings and running balances for an account and its descendants
+	           Usage: lentils-cli register <file> <account>
+	  help     Show this help message
 `;
 
-const commands = new Set(['parse', 'balance', 'help']);
+const commands = new Set(['parse', 'balance', 'register']);
 
 function run(args, io = {}) {
 	const log = io.log ?? console.log;
 	const error = io.error ?? console.error;
 	const existsSync = io.existsSync ?? fs.existsSync;
 	const readFileSync = io.readFileSync ?? fs.readFileSync;
-	const [command, filePath] = args;
+	const [command, filePath, accountId] = args;
 
-	if (command === 'help' && !filePath) {
+	if (command === 'help' && args.length === 1) {
 		log(usage);
 		return 0;
 	}
 
-	if (!commands.has(command) || !filePath) {
+	if (!commands.has(command) || !filePath || args.length !== (command === 'register' ? 3 : 2)) {
 		log(usage);
 		return 1;
 	}
@@ -42,12 +45,10 @@ function run(args, io = {}) {
 		const ledger = parse(input);
 		const { statements, accounts, options } = ledger;
 
-		if (command === 'parse') {
-			recomputeRollups(accounts);
-			print_statements(options, statements, log);
-			print_accounts(accounts, log);
-		} else if (command === 'balance') {
-			balance(ledger);
+		if (command !== 'parse') balance(ledger);
+		if (command === 'register') {
+			print_register(register(ledger, accountId), log);
+		} else {
 			recomputeRollups(accounts);
 			print_statements(options, statements, log);
 			print_accounts(accounts, log);
@@ -105,6 +106,16 @@ function print_accounts(accounts, log = console.log) {
 		const inventory = format_account_inventory(account.rolled ?? account);
 		log(account.id.padEnd(35, ' '), inventory);
 	});
+}
+
+function print_register(rows, log) {
+	log('Date\tDescription\tAccount\tPosting\tBalance');
+	for (const { date, info, entry, balance } of rows) {
+		log([
+			date.toISOString().slice(0, 19).replace('T', ' '), info, entry.account.id,
+			format_entry(entry), `${balance.toString()} ${entry.commodity}`,
+		].join('\t'));
+	}
 }
 
 export { run };

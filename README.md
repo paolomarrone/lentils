@@ -5,6 +5,14 @@ A minimal plain-text double-entry accounting experiment.
 Run `node lentils-cli.js balance tests/test.lentils` to calculate a ledger, or
 `node lentils-cli.js parse tests/test.lentils` to inspect it. Run tests with `npm test`.
 
+Use `node lentils-cli.js register ledger.lentils Assets:Cash` to show an account's
+postings and running balances. The register includes descendants, including closed
+accounts, and inferred postings. Each row shows the date/time, description, account,
+posting, and running balance in that posting's commodity. Balances track units,
+with separate totals for each commodity, using exact decimal addition. Rows follow
+date/time order, then file order, and posting order within each transaction.
+The entire ledger is validated before the report is printed.
+
 Costs and transaction prices are separate:
 
 | Posting annotation | Meaning |

@@ -1,0 +1,27 @@
+import Big from './big.mjs';
+
+// Build a register from a ledger after balance() has resolved its postings.
+function register({ accounts, statements }, accountId) {
+	if (!accounts.some(account => account.id === accountId)) {
+		throw new Error(`Unknown account: ${accountId}`);
+	}
+
+	const totals = Object.create(null);
+	const rows = [];
+	for (const statement of statements) {
+		if (statement.type !== 'record') continue;
+		for (const entry of statement.entries) {
+			if (entry.account.id !== accountId && !entry.account.id.startsWith(`${accountId}:`)) continue;
+			totals[entry.commodity] = (totals[entry.commodity] ?? new Big(0)).plus(entry.amount);
+			rows.push({
+				date: statement.date,
+				info: statement.info,
+				entry,
+				balance: totals[entry.commodity],
+			});
+		}
+	}
+	return rows;
+}
+
+export { register };
