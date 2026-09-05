@@ -398,12 +398,19 @@ function balance(ledger) {
 		}
 
 		if (statement.type === 'balance') {
-			const current = statement.account.commodities[statement.commodity] ?? new Big(0);
+			const current = accountBalance(statement.account, statement.commodity);
 			if (!current.eq(statement.amount)) {
 				throw new Error(`${statement.line}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
 			}
 		}
 	}
+}
+
+function accountBalance(account, commodity) {
+	return account.children.reduce(
+		(total, child) => total.plus(accountBalance(child, commodity)),
+		account.commodities[commodity] ?? new Big(0)
+	);
 }
 
 function settleEntry(record, entry, transfers) {

@@ -298,6 +298,71 @@ test('balance rejects mismatched balance assertions', () => {
 	assertMessage(() => balance(ledger), /balance mismatch/);
 });
 
+test('parent assertions sum direct postings and descendants by commodity', () => {
+	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets:Bank
+		2000-01-01 open Assets:Bank:Checking
+		2000-01-01 open Assets:Bank:Checking:Card
+		2000-01-01 open Assets:Other
+		2000-01-02 "seed"
+			Assets:Bank 0.1 EUR
+			Assets:Bank:Checking 0.3 EUR
+			Assets:Bank:Checking:Card -0.2 EUR
+			Assets:Bank:Checking:Card 7 USD
+			Assets:Bank:Checking:Card 3 ABC {10 EUR}
+			Assets:Other 1000 EUR
+			Equity
+		2000-01-02 balance Assets:Bank 0.2 EUR
+		2000-01-02 balance Assets:Bank 7 USD
+		2000-01-02 balance Assets:Bank 3 ABC
+		2000-01-02 balance Assets:Bank 0 GBP
+		2000-01-02 balance Assets 1000.2 EUR
+	`);
+
+	const bank = accountById(accounts, 'Assets:Bank');
+	assert.equal(bank.commodities.EUR.toString(), '0.1');
+	assert.equal(bank.rolled.commodities.EUR.toString(), '0.2');
+});
+
+test('parent assertions use balances at each statement and include closed descendants', () => {
+	const ledger = parseLedger(`
+		2000-01-01 open Assets:Bank
+		2000-01-01 open Assets:Bank:Checking
+		2000-01-02 balance Assets:Bank 0 EUR
+		2000-01-02 "deposit"
+			Assets:Bank:Checking 10 EUR
+			Equity
+		2000-01-02 balance Assets:Bank 10 EUR
+		2000-01-02 "withdraw"
+			Assets:Bank:Checking -3 EUR
+			Expenses
+		2000-01-02 balance Assets:Bank 7 EUR
+		2000-01-03 close Assets:Bank:Checking
+		2000-01-04 balance Assets:Bank 7 EUR
+	`);
+
+	for (let i = 0; i < 2; i++) {
+		balance(ledger);
+		recomputeRollups(ledger.accounts);
+		assert.equal(accountById(ledger.accounts, 'Assets:Bank').rolled.commodities.EUR.toString(), '7');
+	}
+});
+
+test('parent assertions reject even tiny differences from the exact subtree balance', () => {
+	for (const expected of ['0.1', '0.300000000000000000001']) {
+		const ledger = parseLedger(`
+			2000-01-01 open Assets:Cash
+			2000-01-02 "deposit"
+				Assets 0.1 EUR
+				Assets:Cash 0.2 EUR
+				Equity -0.3 EUR
+			2000-01-03 balance Assets ${expected} EUR
+		`);
+
+		assertMessage(() => balance(ledger), /balance mismatch\. Cur = 0\.3 while/);
+	}
+});
+
 test('balance rejects negative total costs', () => {
 	const ledger = parseLedger(`
 	2000-01-01 open Assets:Cash

@@ -45,7 +45,16 @@ Costs and transaction prices are separate:
     Assets:Other -1 ABC {} @ 15 EUR
     Assets:Cash 15 EUR
     Income
+
+2026-01-08 balance Assets 825 EUR
+2026-01-08 balance Assets 80 USD
+2026-01-08 balance Assets 9 ABC
 ```
+
+Balance assertions include the account's own holdings and all descendants,
+including closed descendants. They check units of the specified commodity, without
+converting costs or prices. Statements run in date/time order; equal timestamps
+follow file order. Comparisons require exact equality, with no tolerances.
 
 `{}` selects holdings using the source account's AVG or FIFO method. Transfers
 require explicit quantities and matching `{}` postings in the same transaction;
