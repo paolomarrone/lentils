@@ -1,13 +1,76 @@
-; Fictional example data.
+; Fictional example data: accounts, dates, amounts, and tickers are invented.
+option "booking_method" "AVG"
 
-2000-01-01 open Assets:Cash
-2000-01-01 open Equity:Opening
-2000-01-01 open Expenses:Supplies
+2040-01-01 open Assets:Cash
+2040-01-01 open Assets:Bank
+2040-01-01 open Assets:Bank:Checking
+2040-01-01 open Assets:Bank:Card
+2040-01-01 open Assets:Investments
+2040-01-01 open Assets:Investments:Average AVG
+2040-01-01 open Assets:Investments:FirstIn FIFO
+2040-01-01 open Assets:Investments:Transferred FIFO
+2040-01-01 open Equity:Opening
+2040-01-01 open Expenses:Supplies
+2040-01-01 open Expenses:Fees
+2040-01-01 open Income:CapitalGain
 
-2000-01-02 "Example opening balance"
-    Equity:Opening -1000 EUR
+2040-01-02 "Example opening balance" #example
     Assets:Cash 1000 EUR
+    Equity:Opening -1000 EUR
 
-2000-01-03 "Example supplies"
-    Assets:Cash -25 EUR
-    Expenses:Supplies 25 EUR
+2040-01-03 balance Assets:Cash 1000 EUR
+2040-01-03 close Equity:Opening
+
+2040-01-04 "Example bank transfer"
+    Assets:Cash -300 EUR
+    Assets:Bank:Checking 300 EUR
+
+2040-01-05 "Example card top-up"
+    Assets:Bank:Checking -60 EUR
+    Assets:Bank:Card 59 EUR
+    Expenses:Fees 1 EUR
+
+2040-01-06 "Example supplies"
+    Assets:Bank:Card -9 EUR
+    Expenses:Supplies 9 EUR
+
+2040-01-07 "Example currency exchange"
+    Assets:Cash -20 EUR
+    Assets:Cash 25 USD @ 0.8 EUR
+
+2040-01-08 "Example average-cost purchase"
+    Assets:Investments:Average 6 DEMOFUND {10 EUR}
+    Assets:Cash -60 EUR
+
+2040-01-09 "Example average-cost addition"
+    Assets:Investments:Average 4 DEMOFUND {{60 EUR}}
+    Assets:Cash -60 EUR
+
+2040-01-10 "Example FIFO purchase"
+    Assets:Investments:FirstIn 3 DEMOBOND {20 EUR}
+    Assets:Cash -60 EUR
+
+2040-01-11 "Example FIFO addition"
+    Assets:Investments:FirstIn 2 DEMOBOND {{60 EUR}}
+    Assets:Cash -60 EUR
+
+2040-01-12 "Example investment transfer"
+    Assets:Investments:FirstIn -1 DEMOBOND {}
+    Assets:Investments:Transferred 1 DEMOBOND {}
+
+2040-01-13 "Example average-cost sale"
+    Assets:Investments:Average -2 DEMOFUND {} @ 15 EUR
+    Assets:Cash 30 EUR
+    Income:CapitalGain
+
+2040-01-14 "Example FIFO sale"
+    Assets:Investments:FirstIn -3 DEMOBOND {} @@ 90 EUR
+    Assets:Cash 89 EUR
+    Expenses:Fees 1 EUR
+    Income:CapitalGain
+
+2040-01-15 balance Assets 849 EUR
+2040-01-15 balance Assets 25 USD
+2040-01-15 balance Assets 8 DEMOFUND
+2040-01-15 balance Assets 2 DEMOBOND
+2040-01-15 balance Income:CapitalGain -26 EUR

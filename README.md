@@ -2,6 +2,9 @@
 
 A minimal plain-text double-entry accounting experiment.
 
+All bundled examples and test fixtures use fictional data. `DEMOFUND` and
+`DEMOBOND` are invented commodities. Keep personal ledgers outside this repository.
+
 Run `node lentils-cli.js balance tests/test.lentils` to calculate a ledger, or
 `node lentils-cli.js parse tests/test.lentils` to inspect it. Run tests with `npm test`.
 
