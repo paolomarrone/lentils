@@ -16,6 +16,12 @@ with separate totals for each commodity, using exact decimal addition. Rows foll
 date/time order, then file order, and posting order within each transaction.
 The entire ledger is validated before the report is printed.
 
+Use `node lentils-cli.js balance ledger.lentils --at YYYY-MM-DD` for balances at
+the end of a day. Use
+`node lentils-cli.js register ledger.lentils ACCOUNT --from YYYY-MM-DD --to YYYY-MM-DD`
+to limit register rows without resetting their running balances. `--from` and
+`--to` are optional, and both endpoints include the entire specified day.
+
 Costs and transaction prices are separate:
 
 | Posting annotation | Meaning |

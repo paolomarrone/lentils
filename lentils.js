@@ -325,7 +325,7 @@ function bindAccounts(options, statements) {
 	return Object.values(accountsById);
 }
 
-function balance(ledger) {
+function balance(ledger, before) {
 	const { statements, accounts } = ledger;
 
 	accounts.forEach(account => {
@@ -336,6 +336,7 @@ function balance(ledger) {
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
+		if (before && statement.date >= before) break;
 
 		if (statement.type === 'record') {
 			const residuals = Object.create(null);

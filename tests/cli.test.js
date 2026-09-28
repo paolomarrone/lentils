@@ -135,6 +135,52 @@ test('register includes descendants and exact running balances in chronological 
 	]);
 });
 
+test('register date filters keep historical running balances and include the whole final day', () => {
+	const result = runLedger([
+		'register', 'ledger.lentils', 'Assets',
+		'--from', '2000-01-02', '--to', '2000-01-03',
+	], `
+		2000-01-01 23:59 "before"
+			Assets 10 EUR
+			Equity
+		2000-01-02 "first"
+			Assets 2 EUR
+			Equity
+		2000-01-03 23:59:59 "last"
+			Assets -4 EUR
+			Equity
+		2000-01-04 "after"
+			Assets 1 EUR
+			Equity
+	`);
+
+	assert.equal(result.status, 0);
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.output.slice(1).map(line => line.split('\t')), [
+		['2000-01-02 00:00:00', '"first"', 'Assets', '2 EUR', '12 EUR'],
+		['2000-01-03 23:59:59', '"last"', 'Assets', '-4 EUR', '8 EUR'],
+	]);
+});
+
+test('balance at a date includes that whole day and excludes later statements', () => {
+	const result = runLedger(['balance', 'ledger.lentils', '--at', '2000-01-02'], `
+		2000-01-01 "before"
+			Assets 5 EUR
+			Equity
+		2000-01-02 23:59:59 "last"
+			Assets 3 EUR
+			Equity
+		2000-01-03 "after"
+			Assets 7 EUR
+			Equity
+	`);
+
+	assert.equal(result.status, 0);
+	assert.deepEqual(result.errors, []);
+	assert.match(result.output.join('\n'), /^Assets\s+8 EUR$/m);
+	assert.doesNotMatch(result.output.join('\n'), /"after"/);
+});
+
 test('register shows investment units, annotations, inferred gains, and multiple inferred commodities', () => {
 	const input = `
 		2000-01-01 open Assets:Cash
@@ -197,12 +243,29 @@ test('CLI requires exactly the arguments advertised for each command', () => {
 	for (const args of [
 		['register'], ['register', 'ledger.lentils'],
 		['register', 'ledger.lentils', 'Assets', 'extra'],
+		['register', 'ledger.lentils', 'Assets', '--at', '2000-01-01'],
 		['parse', 'ledger.lentils', 'Assets'], ['balance', 'ledger.lentils', 'Assets'],
+		['balance', 'ledger.lentils', '--from', '2000-01-01'],
 		['help', 'ledger.lentils'],
 	]) {
 		const result = runLedger(args);
 		assert.equal(result.status, 1);
-		assert.match(result.output.join('\n'), /Usage: lentils-cli register <file> <account>/);
+		assert.match(result.output.join('\n'), /lentils-cli register <file> <account>/);
+	}
+});
+
+test('CLI rejects invalid report dates and reversed ranges', () => {
+	for (const [args, message] of [
+		[['balance', 'ledger.lentils', '--at', '2000-02-30'], /Invalid date/],
+		[[
+			'register', 'ledger.lentils', 'Assets',
+			'--from', '2000-01-02', '--to', '2000-01-01',
+		], /--from must not be after --to/],
+	]) {
+		const result = runLedger(args);
+		assert.equal(result.status, 1);
+		assert.deepEqual(result.output, []);
+		assert.match(result.errors[0].message, message);
 	}
 });
 
