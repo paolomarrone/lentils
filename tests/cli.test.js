@@ -16,6 +16,7 @@ test('balance command prints statements and accounts for a simple ledger', () =>
 
 	writeFileSync(ledgerPath, `
 option "booking_method" "FIFO"
+2000-01-01 open Assets
 2000-01-01 open Assets:Cash
 2000-01-01 open Assets:Etfs
 
@@ -96,6 +97,9 @@ function runLedger(args, input = '') {
 
 test('register includes descendants and exact running balances in chronological posting order', () => {
 	const result = runLedger(['register', 'ledger.lentils', 'Assets:Bank'], `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+		2000-01-01 open Expenses
 		2000-01-01 open Assets:Bank
 		2000-01-01 open Assets:Bank:Checking
 		2000-01-01 open Assets:Banking
@@ -140,6 +144,8 @@ test('register date filters keep historical running balances and include the who
 		'register', 'ledger.lentils', 'Assets',
 		'--from', '2000-01-02', '--to', '2000-01-03',
 	], `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 23:59 "before"
 			Assets 10 EUR
 			Equity
@@ -164,6 +170,8 @@ test('register date filters keep historical running balances and include the who
 
 test('balance at a date includes that whole day and excludes later statements', () => {
 	const result = runLedger(['balance', 'ledger.lentils', '--at', '2000-01-02'], `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 "before"
 			Assets 5 EUR
 			Equity
@@ -183,6 +191,9 @@ test('balance at a date includes that whole day and excludes later statements', 
 
 test('register shows investment units, annotations, inferred gains, and multiple inferred commodities', () => {
 	const input = `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+		2000-01-01 open Income
 		2000-01-01 open Assets:Cash
 		2000-01-01 open Assets:Broker FIFO
 		2000-01-02 "seed"
@@ -210,12 +221,13 @@ test('register shows investment units, annotations, inferred gains, and multiple
 });
 
 test('register handles empty accounts and rejects unknown accounts', () => {
-	const empty = runLedger(['register', 'ledger.lentils', 'Assets']);
+	const input = '2000-01-01 open Assets';
+	const empty = runLedger(['register', 'ledger.lentils', 'Assets'], input);
 	assert.equal(empty.status, 0);
 	assert.deepEqual(empty.errors, []);
 	assert.deepEqual(empty.output, ['Date\tDescription\tAccount\tPosting\tBalance']);
 
-	const unknown = runLedger(['register', 'ledger.lentils', 'Assets:Missing']);
+	const unknown = runLedger(['register', 'ledger.lentils', 'Assets:Missing'], input);
 	assert.equal(unknown.status, 1);
 	assert.deepEqual(unknown.output, []);
 	assert.match(unknown.errors[0].message, /Unknown account: Assets:Missing/);
@@ -228,6 +240,9 @@ test('register validates the entire ledger before printing any rows', () => {
 		['2000-01-03 "unbalanced"\nExpenses 1 EUR', /doesn\'t balance to 0/],
 	]) {
 		const result = runLedger(['register', 'ledger.lentils', 'Assets'], `
+			2000-01-01 open Assets
+			2000-01-01 open Equity
+			2000-01-01 open Expenses
 			2000-01-02 "valid"
 				Assets 1 EUR
 				Equity
@@ -271,6 +286,8 @@ test('CLI rejects invalid report dates and reversed ranges', () => {
 
 test('register supports prototype property names as commodities', () => {
 	const result = runLedger(['register', 'ledger.lentils', 'Assets'], `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 "seed"
 			Assets 1 constructor
 			Assets 2 __proto__

@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict';
 
-import { parse, balance, recomputeRollups } from '../lentils.js';
+import { parse, evaluate } from '../lentils.js';
 
 function parseLedger(input) {
-	const parsed = parse(input.trim());
-	recomputeRollups(parsed.accounts);
-	return parsed;
+	return parse(input.trim());
 }
 
-function parseAndBalanceLedger(input) {
-	const parsed = parseLedger(input);
-	balance(parsed);
-	recomputeRollups(parsed.accounts);
-	return parsed;
+function evaluateLedger(input, options) {
+	return evaluate(parseLedger(input), options);
 }
+
+const parseAndBalanceLedger = evaluateLedger;
 
 function accountById(accounts, id) {
 	const account = accounts.find(account => account.id == id);
@@ -28,4 +25,4 @@ function assertMessage(fn, pattern) {
 	});
 }
 
-export { parseLedger, parseAndBalanceLedger, accountById, assertMessage };
+export { parseLedger, evaluateLedger, parseAndBalanceLedger, accountById, assertMessage };

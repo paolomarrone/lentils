@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { balance, recomputeRollups } from '../lentils.js';
+import { evaluate } from '../lentils.js';
 import { parseLedger, parseAndBalanceLedger, accountById, assertMessage } from './helpers.js';
 
 test('currency prices convert postings without creating lots or restricting spending', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+		2000-01-01 open Expenses
 		2000-01-01 "seed"
 			Assets 100 EUR
 			Equity -100 EUR
@@ -27,6 +30,8 @@ test('currency prices convert postings without creating lots or restricting spen
 
 test('acquisition cost controls inventory and balancing independently of price', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 "buy"
 			Assets 2 ABC {10 EUR} @ 15 EUR
 			Equity -20 EUR
@@ -36,6 +41,9 @@ test('acquisition cost controls inventory and balancing independently of price',
 
 test('FIFO transfers retain dates, exact totals, and order when later sold', () => {
 	const ledger = parseLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+		2000-01-01 open Income
 		2000-01-01 open Assets:Source FIFO
 		2000-01-01 open Assets:Target FIFO
 		2000-01-02 "buy source"
@@ -56,24 +64,25 @@ test('FIFO transfers retain dates, exact totals, and order when later sold', () 
 			Income
 	`);
 	for (let i = 0; i < 2; i++) {
-		balance(ledger);
-		recomputeRollups(ledger.accounts);
-		const source = accountById(ledger.accounts, 'Assets:Source');
-		const target = accountById(ledger.accounts, 'Assets:Target');
+		const evaluated = evaluate(ledger);
+		const source = accountById(evaluated.accounts, 'Assets:Source');
+		const target = accountById(evaluated.accounts, 'Assets:Target');
 		assert.equal(source.commodities.ABC.toString(), '1');
 		assert.equal(source.lots.ABC[0].total_cost_amount.toString(), '40');
 		assert.equal(target.commodities.ABC.toString(), '3');
 		assert.deepEqual(target.lots.ABC.map(lot => [lot.date.toISOString().slice(0, 10), lot.total_cost_amount.toString()]), [
 			['2000-01-02', '33.33333333333333333333'], ['2000-01-03', '50'], ['2000-01-04', '40'],
 		]);
-		assert.equal(accountById(ledger.accounts, 'Income').commodities.EUR.toString(), '-33.33333333333333333333');
-		assert.equal(accountById(ledger.accounts, 'Assets').rolled.commodities.ABC.toString(), '4');
+		assert.equal(accountById(evaluated.accounts, 'Income').commodities.EUR.toString(), '-33.33333333333333333333');
+		assert.equal(accountById(evaluated.accounts, 'Assets').rolled.commodities.ABC.toString(), '4');
 	}
 });
 
 test('AVG transfers preserve basis and merge using the receiving booking method', () => {
 	for (const method of ['AVG', 'FIFO']) {
 		const { accounts } = parseAndBalanceLedger(`
+			2000-01-01 open Assets
+			2000-01-01 open Equity
 			2000-01-01 open Assets:Source AVG
 			2000-01-01 open Assets:Target ${method}
 			2000-01-02 "buy"
@@ -96,12 +105,13 @@ test('AVG transfers preserve basis and merge using the receiving booking method'
 		assert.equal(target.lots.ABC.reduce((sum, lot) => sum.plus(lot.total_cost_amount), source.lots.ABC[0].total_cost_amount).toString(), '600');
 		assert.deepEqual(target.lots.ABC.map(lot => lot.date.toISOString().slice(0, 10)),
 			method === 'AVG' ? ['2000-01-04'] : ['2000-01-03', '2000-01-04']);
-		assert.deepEqual(Object.keys(accountById(accounts, 'Income').commodities), []);
 	}
 });
 
 test('splitting a transfer preserves the exact total cost', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 open Assets:Source FIFO
 		2000-01-01 open Assets:First FIFO
 		2000-01-01 open Assets:Second FIFO
@@ -123,6 +133,8 @@ test('splitting a transfer preserves the exact total cost', () => {
 
 test('FIFO transfers retain lots with different cost commodities', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 open Assets:Source FIFO
 		2000-01-01 open Assets:Target FIFO
 		2000-01-02 "buy"
@@ -139,6 +151,8 @@ test('FIFO transfers retain lots with different cost commodities', () => {
 });
 
 const holdings = `
+2000-01-01 open Assets
+2000-01-01 open Equity
 2000-01-01 open Assets:Source
 2000-01-01 open Assets:Target
 2000-01-02 "buy"
@@ -163,6 +177,9 @@ test('transfers require matching quantities and explicit receiving postings', ()
 
 test('uncosted units remain spendable alongside costed holdings', () => {
 	const source = `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+		2000-01-01 open Expenses
 		2000-01-01 "buy"
 			Assets 3 ABC {10 EUR}
 			Equity -30 EUR
@@ -181,10 +198,11 @@ test('uncosted units remain spendable alongside costed holdings', () => {
 });
 
 test('cost and price annotations reject negative values and zero quantities', () => {
+	const accounts = '2000-01-01 open Assets\n2000-01-01 open Equity\n';
 	for (const annotation of ['{ -10 EUR }', '{{-10 EUR}}', '@ -10 EUR', '@@ -10 EUR', '{10 EUR} @ -20 EUR']) {
-		assertMessage(() => parseAndBalanceLedger(`2000-01-01 "bad"\nAssets 1 ABC ${annotation}\nEquity`), /must be non-negative/);
+		assertMessage(() => parseAndBalanceLedger(`${accounts}2000-01-01 "bad"\nAssets 1 ABC ${annotation}\nEquity`), /must be non-negative/);
 	}
 	for (const annotation of ['{10 EUR}', '{{10 EUR}}', '@ 10 EUR', '@@ 10 EUR', '{}']) {
-		assertMessage(() => parseAndBalanceLedger(`2000-01-01 "bad"\nAssets 0 ABC ${annotation}\nEquity`), /require non-zero units/);
+		assertMessage(() => parseAndBalanceLedger(`${accounts}2000-01-01 "bad"\nAssets 0 ABC ${annotation}\nEquity`), /require non-zero units/);
 	}
 });

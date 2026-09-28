@@ -1,6 +1,6 @@
 import Big from './big.mjs';
 
-// Build a register from a ledger after balance() has resolved its postings.
+// Build a register from an evaluated ledger.
 function register({ accounts, statements }, accountId, from, to) {
 	if (!accounts.some(account => account.id === accountId)) {
 		throw new Error(`Unknown account: ${accountId}`);
@@ -12,7 +12,7 @@ function register({ accounts, statements }, accountId, from, to) {
 		if (to && statement.date >= to) break;
 		if (statement.type !== 'record') continue;
 		for (const entry of statement.entries) {
-			if (entry.account.id !== accountId && !entry.account.id.startsWith(`${accountId}:`)) continue;
+			if (entry.account !== accountId && !entry.account.startsWith(`${accountId}:`)) continue;
 			totals[entry.commodity] = (totals[entry.commodity] ?? new Big(0)).plus(entry.amount);
 			if (from && statement.date < from) continue;
 			rows.push({

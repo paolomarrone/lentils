@@ -2,7 +2,7 @@
 
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { parse, balance, recomputeRollups } from './lentils.js';
+import { parse, evaluate } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
 import { register } from './lentils-register.js';
 
@@ -71,16 +71,19 @@ function run(args, io = {}) {
 		if (from && to && from >= to) throw new Error('--from must not be after --to');
 
 		const input = readFileSync(filePath, 'utf-8');
-		const ledger = parse(input);
-		const { statements, accounts, options } = ledger;
+		const parsed = parse(input);
+		if (command === 'parse') {
+			print_statements(parsed.options, parsed.statements, log);
+			return 0;
+		}
 
-		if (command !== 'parse') balance(ledger);
-		if (at) balance(ledger, at);
+		let ledger = evaluate(parsed);
+		if (at) ledger = evaluate(parsed, { before: at });
+		const { accounts } = ledger;
 		if (command === 'register') {
 			print_register(register(ledger, accountId, from, to), log);
 		} else {
-			recomputeRollups(accounts);
-			print_statements(options, at ? statements.filter(statement => statement.date < at) : statements, log);
+			print_statements(ledger.options, ledger.statements, log);
 			print_accounts(accounts, log);
 		}
 	} catch (caught_error) {
@@ -111,11 +114,11 @@ function print_statements(options, statements, log = console.log) {
 
 		if (st.type == 'open') {
 			const booking_method = st.booking_method ? ` ${st.booking_method}` : '';
-			log(date, `${st.type.toUpperCase()} ${st.account.id}${booking_method}`);
+			log(date, `${st.type.toUpperCase()} ${st.account}${booking_method}`);
 		} else if (st.type == 'close') {
-			log(date, st.type.toUpperCase(), st.account.id);
+			log(date, st.type.toUpperCase(), st.account);
 		} else if (st.type == 'balance') {
-			log(date, st.type.toUpperCase(), st.account.id, st.commodity, st.amount);
+			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount);
 		} else if (st.type == "record") {
 			if (st.tags) {
 				log(date, st.info, st.tags);
@@ -124,7 +127,7 @@ function print_statements(options, statements, log = console.log) {
 			}
 			for (let e = 0; e < st.entries.length; e++) {
 				const en = st.entries[e];
-				log("\t", en.account.id.padEnd(35, ' '), format_entry(en));
+				log("\t", en.account.padEnd(35, ' '), format_entry(en));
 			}
 		}
 	}
@@ -142,7 +145,7 @@ function print_register(rows, log) {
 	log('Date\tDescription\tAccount\tPosting\tBalance');
 	for (const { date, info, entry, balance } of rows) {
 		log([
-			date.toISOString().slice(0, 19).replace('T', ' '), info, entry.account.id,
+			date.toISOString().slice(0, 19).replace('T', ' '), info, entry.account,
 			format_entry(entry), `${balance.toString()} ${entry.commodity}`,
 		].join('\t'));
 	}

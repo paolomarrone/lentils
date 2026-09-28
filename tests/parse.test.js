@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseLedger, accountById, assertMessage } from './helpers.js';
+import { parseLedger, evaluateLedger, accountById, assertMessage } from './helpers.js';
 
 test('open accounts default to the AVG booking method', () => {
-	const { accounts } = parseLedger(`
+	const { accounts } = evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Etfs
 		`);
 
@@ -13,8 +14,9 @@ test('open accounts default to the AVG booking method', () => {
 });
 
 test('global booking_method option applies to accounts without an explicit override', () => {
-	const { options, accounts } = parseLedger(`
+	const { options, accounts } = evaluateLedger(`
 		option "booking_method" "FIFO"
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Etfs
 		2000-01-01 open Assets:Bonds AVG
 		`);
@@ -27,7 +29,8 @@ test('global booking_method option applies to accounts without an explicit overr
 });
 
 test('accounts are linked into a parent-child tree', () => {
-	const { accounts } = parseLedger(`
+	const { accounts } = evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Investments
 		2000-01-01 open Assets:Investments:Etfs
 		2000-01-01 open Assets:Investments:Bonds
@@ -44,8 +47,9 @@ test('accounts are linked into a parent-child tree', () => {
 });
 
 test('subaccounts inherit booking_method from the nearest ancestor account', () => {
-	const { accounts } = parseLedger(`
+	const { accounts } = evaluateLedger(`
 		option "booking_method" "AVG"
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Investments FIFO
 		2000-01-01 open Assets:Investments:Etfs
 		2000-01-01 open Assets:Investments:Bonds AVG
@@ -82,6 +86,17 @@ test('parse sorts statements by date', () => {
 	assert.equal(statements[0].type, 'open');
 	assert.equal(statements[1].info, '"second"');
 	assert.equal(statements[2].info, '"third"');
+});
+
+test('parse returns syntax without resolving accounts or inferring postings', () => {
+	const parsed = parseLedger(`
+		2000-01-01 "unresolved"
+			Anything:AtAll
+	`);
+
+	assert.equal(parsed.accounts, undefined);
+	assert.equal(parsed.statements[0].entries[0].account, 'Anything:AtAll');
+	assert.equal(parsed.statements[0].entries[0].amount, undefined);
 });
 
 test('parse normalizes prices independently of costs', () => {
@@ -127,46 +142,53 @@ test('parse rejects entries outside records', () => {
 	);
 });
 
-test('parse rejects duplicate account openings', () => {
+test('evaluate rejects duplicate account openings', () => {
 	assertMessage(
-		() => parseLedger(`
-		2000-01-01 open Assets:Cash
-		2000-01-02 open Assets:Cash
+		() => evaluateLedger(`
+		2000-01-01 open Assets
+		2000-01-02 open Assets
 		`),
 		/account already open/
 	);
 });
 
-test('parse rejects reopening a built-in root account', () => {
-	assertMessage(
-		() => parseLedger(`
-		2000-01-01 open Assets
-		`),
-		/Assets account already open/
-	);
+test('top-level accounts are explicit, arbitrary, and behave like other accounts', () => {
+	const { accounts } = evaluateLedger(`
+		2000-01-01 open Wallet FIFO
+		2000-01-01 open Wallet:Cash
+		2000-01-02 close Wallet:Cash
+		2000-01-02 close Wallet
+		2000-01-03 open Wallet
+	`);
+
+	assert.deepEqual(accounts.map(account => account.id), ['Wallet', 'Wallet:Cash']);
+	assert.equal(accountById(accounts, 'Wallet').booking_method, 'FIFO');
+	assert.equal(accountById(accounts, 'Wallet').open, true);
 });
 
-test('parse rejects opening an orphan account', () => {
+test('evaluate rejects opening an orphan account', () => {
 	assertMessage(
-		() => parseLedger(`
+		() => evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Investments:Etfs
 		`),
 		/opening an orphan account/
 	);
 });
 
-test('parse rejects closing an unopened account', () => {
+test('evaluate rejects closing an unopened account', () => {
 	assertMessage(
-		() => parseLedger(`
-		2000-01-01 close Assets:Cash
+		() => evaluateLedger(`
+		2000-01-01 close Assets
 		`),
 		/closing invalid account/
 	);
 });
 
-test('parse rejects record entries for unopened accounts', () => {
+test('evaluate rejects record entries for unopened accounts', () => {
 	assertMessage(
-		() => parseLedger(`
+		() => evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Bank
 		2001-01-01 "x"
 			Assets:Cash 1 EUR
@@ -176,9 +198,10 @@ test('parse rejects record entries for unopened accounts', () => {
 	);
 });
 
-test('parse rejects record entries for closed accounts', () => {
+test('evaluate rejects record entries for closed accounts', () => {
 	assertMessage(
-		() => parseLedger(`
+		() => evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Cash
 		2000-01-02 close Assets:Cash
 		2001-01-01 "x"
@@ -188,9 +211,10 @@ test('parse rejects record entries for closed accounts', () => {
 	);
 });
 
-test('parse rejects balance assertions on closed accounts', () => {
+test('evaluate rejects balance assertions on closed accounts', () => {
 	assertMessage(
-		() => parseLedger(`
+		() => evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Cash
 		2000-01-02 close Assets:Cash
 		2000-01-03 balance Assets:Cash 0 EUR
@@ -223,7 +247,8 @@ test('parse accepts leap days and sorts dates and times consistently', () => {
 });
 
 test('reopening an account cannot change its booking method', () => {
-	assertMessage(() => parseLedger(`
+	assertMessage(() => evaluateLedger(`
+		2000-01-01 open Assets
 		2000-01-01 open Assets:Etfs FIFO
 		2000-01-02 close Assets:Etfs
 		2000-01-03 open Assets:Etfs AVG

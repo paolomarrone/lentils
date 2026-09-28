@@ -1,6 +1,5 @@
 import Big from './big.mjs';
 
-const ROOT_ACCOUNT_IDS = ['Assets', 'Equity', 'Income', 'Expenses', 'Liabilities'];
 const DEFAULT_BOOKING_METHOD = 'AVG';
 
 function ensureLotBucket(account, commodity) {
@@ -230,9 +229,22 @@ function parse(input) {
 
 	return {
 		statements,
-		accounts: bindAccounts(options, statements),
 		options,
 	};
+}
+
+function evaluate(parsed, { before } = {}) {
+	const statements = parsed.statements
+		.filter(statement => !before || statement.date < before);
+	const accountsById = buildAccounts(parsed.options, statements);
+	const ledger = {
+		statements: balance(statements, accountsById),
+		accounts: Object.values(accountsById),
+		options: parsed.options,
+	};
+
+	recomputeRollups(ledger.accounts);
+	return ledger;
 }
 
 function createAccount(id, bookingMethod, parent) {
@@ -254,11 +266,9 @@ function createAccount(id, bookingMethod, parent) {
 	};
 }
 
-function bindAccounts(options, statements) {
+function buildAccounts(options, statements) {
 	const defaultBookingMethod = options.find(option => option.name === 'booking_method')?.value || DEFAULT_BOOKING_METHOD;
-	const accountsById = Object.fromEntries(
-		ROOT_ACCOUNT_IDS.map(id => [id, createAccount(id, defaultBookingMethod)])
-	);
+	const accountsById = Object.create(null);
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
@@ -270,19 +280,21 @@ function bindAccounts(options, statements) {
 				throw new Error(`${statement.line}: ${id} account already open`);
 			}
 
-			const parent = accountsById[id.split(':').slice(0, -1).join(':')];
-			if (!parent?.open) {
+			const parentId = id.split(':').slice(0, -1).join(':');
+			const parent = accountsById[parentId];
+			if (parentId && !parent?.open) {
 				throw new Error(`${statement.line}: ${id} opening an orphan account`);
 			}
 
-			const account = accountsById[id] ?? createAccount(id, statement.booking_method ?? parent.booking_method, parent);
+			const account = accountsById[id] ?? createAccount(
+				id, statement.booking_method ?? parent?.booking_method ?? defaultBookingMethod, parent
+			);
 			if (statement.booking_method && statement.booking_method !== account.booking_method) {
 				throw new Error(`${statement.line}: cannot change booking method for ${id}`);
 			}
-			if (!accountsById[id]) parent.children.push(account);
+			if (!accountsById[id] && parent) parent.children.push(account);
 			account.open = true;
 			accountsById[id] = account;
-			statement.account = account;
 			break;
 		}
 		case 'close': {
@@ -296,7 +308,6 @@ function bindAccounts(options, statements) {
 			}
 
 			account.open = false;
-			statement.account = account;
 			break;
 		}
 		case 'balance': {
@@ -304,8 +315,6 @@ function bindAccounts(options, statements) {
 			if (!account?.open) {
 				throw new Error(`${statement.line}: ${statement.account} balancing invalid account`);
 			}
-
-			statement.account = account;
 			break;
 		}
 		case 'record':
@@ -315,29 +324,19 @@ function bindAccounts(options, statements) {
 				if (!account?.open) {
 					throw new Error(`${statement.line}: account not open: ${entry.account}`);
 				}
-
-				entry.account = account;
 			});
 			break;
 		}
 	}
 
-	return Object.values(accountsById);
+	return accountsById;
 }
 
-function balance(ledger, before) {
-	const { statements, accounts } = ledger;
-
-	accounts.forEach(account => {
-		account.commodities = Object.create(null);
-		account.lots = Object.create(null);
-		account.rolled = undefined;
-	});
+function balance(statements, accountsById) {
+	const evaluated = [];
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
-		if (before && statement.date >= before) break;
-
 		if (statement.type === 'record') {
 			const residuals = Object.create(null);
 			const transfers = Object.create(null);
@@ -359,30 +358,42 @@ function balance(ledger, before) {
 					receivingEntries.push(entry);
 					continue;
 				}
-				accumulateAmounts(residuals, settleEntry(statement, entry, transfers));
+				accumulateAmounts(residuals, settleEntry(
+					statement, entry, accountsById[entry.account], transfers
+				));
 			}
 
 			for (const entry of receivingEntries) {
-				accumulateAmounts(residuals, settleEntry(statement, entry, transfers));
+				accumulateAmounts(residuals, settleEntry(
+					statement, entry, accountsById[entry.account], transfers
+				));
 			}
 			if (Object.values(transfers).some(lots => lots.length)) {
 				throw new Error(`${statement.line}: unmatched transfer; use matching {} postings or an explicit sale price`);
 			}
 
+			let entries = statement.entries;
 			if (balancingEntry) {
-				const entries = Object.entries(residuals)
+				const inferred = Object.entries(residuals)
 					.filter(([, amount]) => !amount.eq(0))
 					.map(([commodity, amount]) => ({
 						account: balancingEntry.account,
 						amount: amount.times(-1),
 						commodity,
+						inferred: true,
 					}));
 
 				const index = statement.entries.indexOf(balancingEntry);
-				statement.entries.splice(index, 1, ...entries);
+				entries = [
+					...statement.entries.slice(0, index),
+					...inferred,
+					...statement.entries.slice(index + 1),
+				];
 
-				for (let e = 0; e < entries.length; e++) {
-					accumulateAmounts(residuals, settleEntry(statement, entries[e], transfers));
+				for (const entry of inferred) {
+					accumulateAmounts(residuals, settleEntry(
+						statement, entry, accountsById[entry.account], transfers
+					));
 				}
 			}
 
@@ -394,17 +405,22 @@ function balance(ledger, before) {
 				throw new Error(`${statement.line}: doesn't balance to 0 (${remaining.join(', ')})`);
 			}
 
-			validateSaleProceeds(statement);
+			const record = entries === statement.entries ? statement : { ...statement, entries };
+			validateSaleProceeds(record);
+			evaluated.push(record);
 			continue;
 		}
 
 		if (statement.type === 'balance') {
-			const current = accountBalance(statement.account, statement.commodity);
+			const current = accountBalance(accountsById[statement.account], statement.commodity);
 			if (!current.eq(statement.amount)) {
 				throw new Error(`${statement.line}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
 			}
 		}
+		evaluated.push(statement);
 	}
+
+	return evaluated;
 }
 
 function accountBalance(account, commodity) {
@@ -414,8 +430,8 @@ function accountBalance(account, commodity) {
 	);
 }
 
-function settleEntry(record, entry, transfers) {
-	const { account, amount, commodity, cost, price } = entry;
+function settleEntry(record, entry, account, transfers) {
+	const { amount, commodity, cost, price } = entry;
 	if ((cost || price) && amount.eq(0)) {
 		throw new Error(`${record.line}: costed or priced postings require non-zero units`);
 	}
@@ -462,7 +478,7 @@ function validateSaleProceeds(record) {
 	let hasPricedReduction = false;
 
 	record.entries.forEach(entry => {
-		if (!entry.commodity || isIncomeAccount(entry.account)) {
+		if (!entry.commodity || entry.inferred) {
 			return;
 		}
 
@@ -488,10 +504,6 @@ function validateSaleProceeds(record) {
 	if (remaining.length) {
 		throw new Error(`${record.line}: sale proceeds mismatch (${remaining.join(', ')})`);
 	}
-}
-
-function isIncomeAccount(account) {
-	return account.id === 'Income' || account.id.startsWith('Income:');
 }
 
 function addAmount(target, commodity, amount) {
@@ -536,4 +548,4 @@ function buildAccountInventory(account) {
 	return inventory;
 }
 
-export { parse, balance, recomputeRollups };
+export { parse, evaluate };

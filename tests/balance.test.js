@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { balance, recomputeRollups } from '../lentils.js';
+import { evaluate } from '../lentils.js';
 import { parseLedger, parseAndBalanceLedger, accountById, assertMessage } from './helpers.js';
 
 test('fills a missing posting from the transaction residual', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -17,7 +19,7 @@ test('fills a missing posting from the transaction residual', () => {
 	const record = statements.find(statement => statement.type === 'record');
 
 	assert.equal(record.entries.length, 2);
-	assert.equal(record.entries[1].account.id, 'Assets:Cash');
+	assert.equal(record.entries[1].account, 'Assets:Cash');
 	assert.equal(record.entries[1].amount.toString(), '1000');
 	assert.equal(record.entries[1].commodity, 'EUR');
 	assert.equal(accountById(accounts, 'Assets:Cash').commodities.EUR.toString(), '1000');
@@ -25,6 +27,8 @@ test('fills a missing posting from the transaction residual', () => {
 
 test('fills a missing posting with one balancing leg per residual commodity', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:OpeningBalances
 
@@ -37,18 +41,20 @@ test('fills a missing posting with one balancing leg per residual commodity', ()
 	const record = statements.find(statement => statement.type === 'record');
 
 	assert.equal(record.entries.length, 4);
-	assert.equal(record.entries[2].account.id, 'Assets:Cash');
+	assert.equal(record.entries[2].account, 'Assets:Cash');
 	assert.equal(record.entries[2].amount.toString(), '100');
 	assert.equal(record.entries[2].commodity, 'EUR');
-	assert.equal(record.entries[3].account.id, 'Assets:Cash');
+	assert.equal(record.entries[3].account, 'Assets:Cash');
 	assert.equal(record.entries[3].amount.toString(), '50');
 	assert.equal(record.entries[3].commodity, 'USD');
 	assert.equal(accountById(accounts, 'Assets:Cash').commodities.EUR.toString(), '100');
 	assert.equal(accountById(accounts, 'Assets:Cash').commodities.USD.toString(), '50');
 });
 
-test('balance can be rerun without compounding balances or lots', () => {
-	const ledger = parseLedger(`
+test('evaluate is repeatable and does not mutate the parsed ledger', () => {
+	const parsed = parseLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 	2000-01-01 open Income:CapitalGain
@@ -63,17 +69,26 @@ test('balance can be rerun without compounding balances or lots', () => {
 		Income:CapitalGain
 	`);
 
-	balance(ledger);
-	balance(ledger);
+	const first = evaluate(parsed);
+	const second = evaluate(parsed);
 
-	assert.equal(accountById(ledger.accounts, 'Assets:Cash').commodities.EUR.toString(), '-20');
-	assert.equal(accountById(ledger.accounts, 'Income:CapitalGain').commodities.EUR.toString(), '-30');
-	assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND.length, 1);
-	assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND[0].amount.toString(), '5');
+	for (const ledger of [first, second]) {
+		assert.equal(accountById(ledger.accounts, 'Assets:Cash').commodities.EUR.toString(), '-20');
+		assert.equal(accountById(ledger.accounts, 'Income:CapitalGain').commodities.EUR.toString(), '-30');
+		assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND.length, 1);
+		assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND[0].amount.toString(), '5');
+	}
+	assert.notEqual(first.accounts[0], second.accounts[0]);
+	assert.equal(first.statements.at(-1).entries.at(-1).account, 'Income:CapitalGain');
+	assert.equal(first.statements.at(-1).entries.at(-1).inferred, true);
+	assert.equal(parsed.statements.at(-1).entries.at(-1).amount, undefined);
+	assert.equal(parsed.statements.at(-1).entries.at(-1).account, 'Income:CapitalGain');
+	assert.equal(parsed.statements.at(-1).entries.at(-1).inferred, undefined);
 });
 
 test('AVG buys merge into one lot with an updated weighted price', () => {
 	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 
@@ -94,6 +109,7 @@ test('AVG buys merge into one lot with an updated weighted price', () => {
 
 test('unit costs on buys balance using their implied total cost', () => {
 	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -109,6 +125,7 @@ test('unit costs on buys balance using their implied total cost', () => {
 
 test('total costs on buys keep the exact transaction total', () => {
 	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Bonds FIFO
 
@@ -123,11 +140,13 @@ test('total costs on buys keep the exact transaction total', () => {
 	assert.equal(accountById(accounts, 'Assets:Bonds').lots.DEMOBOND[0].cost_amount.toString(), '15.38461538461538461538');
 });
 
-test('AVG sales infer gains from weighted average cost and keep one aggregate lot', () => {
+test('AVG sales infer gains into any blank posting account and keep one aggregate lot', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Results
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
-	2000-01-01 open Income:CapitalGain
+	2000-01-01 open Results:Gain
 
 	2001-01-01 "buy 1"
 		Assets:Etfs 10 DEMOFUND {{100.00 EUR}}
@@ -140,16 +159,16 @@ test('AVG sales infer gains from weighted average cost and keep one aggregate lo
 	2001-01-03 "sell"
 		Assets:Etfs -10 DEMOFUND {} @@ 500.00 EUR
 		Assets:Cash 500 EUR
-		Income:CapitalGain
+		Results:Gain
 	`);
 
 	const sale = statements.filter(statement => statement.type === 'record').at(-1);
 
-	assert.equal(sale.entries[2].account.id, 'Income:CapitalGain');
+	assert.equal(sale.entries[2].account, 'Results:Gain');
 	assert.equal(sale.entries[2].amount.toString(), '-300');
 	assert.equal(sale.entries[2].commodity, 'EUR');
 	assert.equal(accountById(accounts, 'Assets:Cash').commodities.EUR.toString(), '100');
-	assert.equal(accountById(accounts, 'Income:CapitalGain').commodities.EUR.toString(), '-300');
+	assert.equal(accountById(accounts, 'Results:Gain').commodities.EUR.toString(), '-300');
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND.length, 1);
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND[0].amount.toString(), '10');
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND[0].cost_amount.toString(), '20');
@@ -158,6 +177,8 @@ test('AVG sales infer gains from weighted average cost and keep one aggregate lo
 
 test('unit prices on sales are accepted and still infer gains from cost basis', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 	2000-01-01 open Income:CapitalGain
@@ -182,6 +203,8 @@ test('unit prices on sales are accepted and still infer gains from cost basis', 
 
 test('priced sales reject proceeds that do not match the sale price', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 	2000-01-01 open Income:CapitalGain
@@ -196,11 +219,14 @@ test('priced sales reject proceeds that do not match the sale price', () => {
 		Income:CapitalGain
 	`);
 
-	assertMessage(() => balance(ledger), /sale proceeds mismatch/);
+	assertMessage(() => evaluate(ledger), /sale proceeds mismatch/);
 });
 
 test('priced sales allow fees to explain the difference between net cash and gross proceeds', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Expenses
+	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 	2000-01-01 open Expenses:Fees
@@ -227,6 +253,8 @@ test('priced sales allow fees to explain the difference between net cash and gro
 
 test('FIFO sales consume the oldest lots first', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Bonds FIFO
 	2000-01-01 open Income:CapitalGain
@@ -258,6 +286,8 @@ test('FIFO sales consume the oldest lots first', () => {
 
 test('balance rejects records with too many empty entries', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -267,11 +297,13 @@ test('balance rejects records with too many empty entries', () => {
 		Assets:Cash
 	`);
 
-	assertMessage(() => balance(ledger), /too many empty entries/);
+	assertMessage(() => evaluate(ledger), /too many empty entries/);
 });
 
 test('balance rejects records that do not net to zero', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -280,11 +312,13 @@ test('balance rejects records that do not net to zero', () => {
 		Assets:Cash 999 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /doesn't balance to 0/);
+	assertMessage(() => evaluate(ledger), /doesn't balance to 0/);
 });
 
 test('balance rejects mismatched balance assertions', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Equity:Opening
 
@@ -295,11 +329,13 @@ test('balance rejects mismatched balance assertions', () => {
 	2001-01-02 balance Assets:Cash 999 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /balance mismatch/);
+	assertMessage(() => evaluate(ledger), /balance mismatch/);
 });
 
 test('parent assertions sum direct postings and descendants by commodity', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 open Assets:Bank
 		2000-01-01 open Assets:Bank:Checking
 		2000-01-01 open Assets:Bank:Checking:Card
@@ -326,6 +362,9 @@ test('parent assertions sum direct postings and descendants by commodity', () =>
 
 test('parent assertions use balances at each statement and include closed descendants', () => {
 	const ledger = parseLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+		2000-01-01 open Expenses
 		2000-01-01 open Assets:Bank
 		2000-01-01 open Assets:Bank:Checking
 		2000-01-02 balance Assets:Bank 0 EUR
@@ -342,15 +381,16 @@ test('parent assertions use balances at each statement and include closed descen
 	`);
 
 	for (let i = 0; i < 2; i++) {
-		balance(ledger);
-		recomputeRollups(ledger.accounts);
-		assert.equal(accountById(ledger.accounts, 'Assets:Bank').rolled.commodities.EUR.toString(), '7');
+		const evaluated = evaluate(ledger);
+		assert.equal(accountById(evaluated.accounts, 'Assets:Bank').rolled.commodities.EUR.toString(), '7');
 	}
 });
 
 test('parent assertions reject even tiny differences from the exact subtree balance', () => {
 	for (const expected of ['0.1', '0.300000000000000000001']) {
 		const ledger = parseLedger(`
+			2000-01-01 open Assets
+			2000-01-01 open Equity
 			2000-01-01 open Assets:Cash
 			2000-01-02 "deposit"
 				Assets 0.1 EUR
@@ -359,12 +399,13 @@ test('parent assertions reject even tiny differences from the exact subtree bala
 			2000-01-03 balance Assets ${expected} EUR
 		`);
 
-		assertMessage(() => balance(ledger), /balance mismatch\. Cur = 0\.3 while/);
+		assertMessage(() => evaluate(ledger), /balance mismatch\. Cur = 0\.3 while/);
 	}
 });
 
 test('balance rejects negative total costs', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -373,11 +414,12 @@ test('balance rejects negative total costs', () => {
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /costs and prices must be non-negative/);
+	assertMessage(() => evaluate(ledger), /costs and prices must be non-negative/);
 });
 
 test('balance rejects costed postings with zero units', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -386,11 +428,12 @@ test('balance rejects costed postings with zero units', () => {
 		Assets:Cash -10 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /priced postings require non-zero units/);
+	assertMessage(() => evaluate(ledger), /priced postings require non-zero units/);
 });
 
 test('balance rejects reducing costed holdings without braces', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -403,11 +446,12 @@ test('balance rejects reducing costed holdings without braces', () => {
 		Assets:Cash 10 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /use \{\} to reduce costed holdings/);
+	assertMessage(() => evaluate(ledger), /use \{\} to reduce costed holdings/);
 });
 
 test('balance rejects AVG sales that exceed the available lots', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 
@@ -420,11 +464,12 @@ test('balance rejects AVG sales that exceed the available lots', () => {
 		Assets:Cash 20 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /insufficient lots to book 2 DEMOFUND/);
+	assertMessage(() => evaluate(ledger), /insufficient lots to book 2 DEMOFUND/);
 });
 
 test('balance rejects FIFO sales that exceed the available lots', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Bonds FIFO
 
@@ -437,11 +482,12 @@ test('balance rejects FIFO sales that exceed the available lots', () => {
 		Assets:Cash 20 EUR
 	`);
 
-	assertMessage(() => balance(ledger), /insufficient lots to book 2 DEMOBOND/);
+	assertMessage(() => evaluate(ledger), /insufficient lots to book 2 DEMOBOND/);
 });
 
 test('balance rejects AVG lots priced in different commodities', () => {
 	const ledger = parseLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
 
@@ -454,11 +500,13 @@ test('balance rejects AVG lots priced in different commodities', () => {
 		Assets:Cash -10 USD
 	`);
 
-	assertMessage(() => balance(ledger), /cannot average DEMOFUND lots priced in different commodities/);
+	assertMessage(() => evaluate(ledger), /cannot average DEMOFUND lots priced in different commodities/);
 });
 
 test('reopened accounts retain balances and lots across repeated calculations', () => {
 	const ledger = parseLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Income
 		2000-01-01 open Assets:Broker
 		2000-01-01 open Assets:Broker:Etfs FIFO
 		2000-01-02 "buy"
@@ -480,15 +528,14 @@ test('reopened accounts retain balances and lots across repeated calculations', 
 	`);
 
 	for (let i = 0; i < 2; i++) {
-		balance(ledger);
-		recomputeRollups(ledger.accounts);
-		const root = accountById(ledger.accounts, 'Assets');
-		const broker = accountById(ledger.accounts, 'Assets:Broker');
-		const etfs = accountById(ledger.accounts, 'Assets:Broker:Etfs');
+		const evaluated = evaluate(ledger);
+		const root = accountById(evaluated.accounts, 'Assets');
+		const broker = accountById(evaluated.accounts, 'Assets:Broker');
+		const etfs = accountById(evaluated.accounts, 'Assets:Broker:Etfs');
 		assert.equal(broker.commodities.EUR.toString(), '-10');
 		assert.equal(root.rolled.commodities.EUR.toString(), '-10');
 		assert.equal(root.rolled.commodities.ABC.toString(), '2');
-		assert.equal(accountById(ledger.accounts, 'Income').commodities.EUR.toString(), '-20');
+		assert.equal(accountById(evaluated.accounts, 'Income').commodities.EUR.toString(), '-20');
 		assert.deepEqual(etfs.lots.ABC.map(lot => lot.total_cost_amount.toString()), ['10', '20']);
 		assert.equal(root.children.length, 1);
 		assert.equal(broker.children.length, 1);
@@ -497,6 +544,8 @@ test('reopened accounts retain balances and lots across repeated calculations', 
 
 test('explicit plus signs work in quantities, costs, and balance assertions', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 "buy at unit price"
 			Assets +2 ABC {+10 EUR}
 			Equity -20 EUR
@@ -513,6 +562,9 @@ test('prototype property names work as units and cost commodities', () => {
 	for (const method of ['AVG', 'FIFO']) {
 		for (const commodity of ['constructor', '__proto__', 'toString']) {
 			const ledger = parseLedger(`
+				2000-01-01 open Assets
+				2000-01-01 open Equity
+				2000-01-01 open Income
 				2000-01-01 open Assets:Stock ${method}
 				2000-01-01 balance Assets:Stock 0 ${commodity}
 				2000-01-02 "buy"
@@ -526,11 +578,10 @@ test('prototype property names work as units and cost commodities', () => {
 			`);
 
 			for (let i = 0; i < 2; i++) {
-				balance(ledger);
-				recomputeRollups(ledger.accounts);
-				assert.equal(accountById(ledger.accounts, 'Assets').rolled.commodities[commodity].toString(), '16');
-				assert.equal(accountById(ledger.accounts, 'Assets:Stock').lots[commodity][0].total_cost_amount.toString(), '10');
-				assert.equal(accountById(ledger.accounts, 'Income').commodities[commodity].toString(), '-5');
+				const evaluated = evaluate(ledger);
+				assert.equal(accountById(evaluated.accounts, 'Assets').rolled.commodities[commodity].toString(), '16');
+				assert.equal(accountById(evaluated.accounts, 'Assets:Stock').lots[commodity][0].total_cost_amount.toString(), '10');
+				assert.equal(accountById(evaluated.accounts, 'Income').commodities[commodity].toString(), '-5');
 			}
 		}
 	}

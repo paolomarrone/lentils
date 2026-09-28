@@ -34,6 +34,10 @@ Costs and transaction prices are separate:
 | `-5 ABC {}` / `5 ABC {}` | Transfer existing lots between accounts |
 
 ```text
+2026-01-01 open Assets
+2026-01-01 open Equity
+2026-01-01 open Expenses
+2026-01-01 open Income
 2026-01-01 open Assets:Cash
 2026-01-01 open Assets:Broker FIFO
 2026-01-01 open Assets:Other FIFO
@@ -68,6 +72,11 @@ Costs and transaction prices are separate:
 2026-01-08 balance Assets 9 ABC
 ```
 
+Every account is explicit, including top-level accounts. Lentils assigns no
+special meaning to names such as `Assets`, `Income`, or `Expenses`; they are only
+names chosen by this example. A subaccount can be opened only while its parent is
+open.
+
 Balance assertions include the account's own holdings and all descendants,
 including closed descendants. They check units of the specified commodity, without
 converting costs or prices. Statements run in date/time order; equal timestamps
@@ -80,10 +89,16 @@ dates. FIFO keeps the transferred lots; AVG merges them into the receiving
 account's average and retains the latest acquisition date. AVG is the default;
 use `option "booking_method" "FIFO"` to change it globally.
 
-Sales require `{} @ price` or `{} @@ total`. A blank Income posting infers the
-gain or loss from the consumed cost basis. Numeric costs are acquisition costs;
-selecting individual lots by cost or date is outside this subset. When both a
-numeric cost and a price are present, cost determines the posting's balance weight.
+Sales require `{} @ price` or `{} @@ total`. A blank posting infers the remaining
+amount, including a gain or loss from the consumed cost basis. Numeric costs are
+acquisition costs; selecting individual lots by cost or date is outside this
+subset. When both a numeric cost and a price are present, cost determines the
+posting's balance weight.
+
+For programmatic use, `parse(input)` performs syntax parsing only. Pass its result
+to `evaluate(parsed)` to validate account lifecycles, infer blank postings, book
+lots, and compute balances without modifying the parsed input. Account references
+remain string IDs in both parsed and evaluated statements.
 
 **Migration:** investment purchases previously written with `@` or `@@` must use
 `{cost}` or `{{total cost}}`. Existing investment sales need `{}` before the price.

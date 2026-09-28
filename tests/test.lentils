@@ -1,6 +1,10 @@
 ; Fictional example data: accounts, dates, amounts, and tickers are invented.
 option "booking_method" "AVG"
 
+2040-01-01 open Assets
+2040-01-01 open Equity
+2040-01-01 open Expenses
+2040-01-01 open Income
 2040-01-01 open Assets:Cash
 2040-01-01 open Assets:Bank
 2040-01-01 open Assets:Bank:Checking

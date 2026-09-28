@@ -6,6 +6,7 @@ import { parseLedger, parseAndBalanceLedger, accountById } from './helpers.js';
 
 test('formatters print normalized unit costs and dated lots', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -22,6 +23,7 @@ test('formatters print normalized unit costs and dated lots', () => {
 
 test('formatters print explicit unit costs', () => {
 	const { statements } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
 
@@ -37,6 +39,7 @@ test('formatters print explicit unit costs', () => {
 
 test('account inventory prints cash balances alongside lots', () => {
 	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Broker
 
@@ -55,6 +58,7 @@ test('account inventory prints cash balances alongside lots', () => {
 
 test('rolled-up account inventory includes descendant balances and lots', () => {
 	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Broker
 
@@ -77,6 +81,8 @@ test('rolled-up account inventory includes descendant balances and lots', () => 
 
 test('rolled-up inventories are updated for every root touched by a record', () => {
 	const { accounts } = parseAndBalanceLedger(`
+	2000-01-01 open Assets
+	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Income:Salary
 
@@ -91,6 +97,8 @@ test('rolled-up inventories are updated for every root touched by a record', () 
 
 test('inventories retain unpriced units alongside lots of the same commodity', () => {
 	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 open Assets:Stock
 		2000-01-02 "unpriced units"
 			Assets:Stock 5 ABC
@@ -107,11 +115,14 @@ test('inventories retain unpriced units alongside lots of the same commodity', (
 
 test('formatting keeps exact totals when unit costs or prices would lose precision', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Assets
+		2000-01-01 open Equity
 		2000-01-01 "buy"
 			Assets 3 ABC {{100 EUR}} @@ 101 EUR
 			Equity -100 EUR
 	`);
-	const rendered = format_entry(statements[0].entries[0]);
+	const record = statements.find(statement => statement.type === 'record');
+	const rendered = format_entry(record.entries[0]);
 	assert.equal(rendered, '3 ABC {{100 EUR}} @@ 101 EUR');
 	assert.equal(format_account_inventory(accountById(accounts, 'Assets')), '3 ABC {{100 EUR}} (2000-01-01)');
 	const parsed = parseLedger(`2000-01-01 "copy"\nAssets ${rendered}`).statements[0].entries[0];
