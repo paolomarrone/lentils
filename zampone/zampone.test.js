@@ -70,14 +70,14 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 	await with_server(async base => {
 		const missing = await fetch(`${base}/api/register/Missing`);
 		assert.equal(missing.status, 404);
-		assert.match((await missing.json()).error, /Account sconosciuto/);
+		assert.match((await missing.json()).error, /Unknown account/);
 
 		const invalid = await fetch(`${base}/api/accounts?at=2040-02-30`);
 		assert.equal(invalid.status, 400);
-		assert.match((await invalid.json()).error, /Data non valida/);
+		assert.match((await invalid.json()).error, /Invalid date/);
 
 		const reversed = await fetch(`${base}/api/journal?from=2040-01-02&to=2040-01-01`);
 		assert.equal(reversed.status, 400);
-		assert.match((await reversed.json()).error, /data iniziale deve precedere/i);
+		assert.match((await reversed.json()).error, /start date must not be later/i);
 	});
 });

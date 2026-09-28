@@ -25,7 +25,7 @@ let cleanup = () => {};
 
 function show_error(error) {
 	console.error(error);
-	els.alert.textContent = error.message || 'Errore inatteso.';
+	els.alert.textContent = error.message || 'Unexpected error.';
 	els.alert.hidden = false;
 	els.content.replaceChildren(el('p', { className: 'error' }, els.alert.textContent));
 }

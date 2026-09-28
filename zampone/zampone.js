@@ -33,7 +33,7 @@ function parse_day(value, next = false) {
 	const iso = `${value}T00:00:00.000Z`;
 	const date = new Date(iso);
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isNaN(date) || date.toISOString() !== iso) {
-		throw new HttpError(400, `Data non valida: ${value}`);
+		throw new HttpError(400, `Invalid date: ${value}`);
 	}
 	if (next) date.setUTCDate(date.getUTCDate() + 1);
 	return date;
@@ -45,7 +45,7 @@ function date_range(url) {
 	const fromDate = parse_day(from);
 	const toDate = parse_day(to, true);
 	if (fromDate && toDate && fromDate >= toDate) {
-		throw new HttpError(400, 'La data iniziale deve precedere quella finale.');
+		throw new HttpError(400, 'The start date must not be later than the end date.');
 	}
 	return { from, to, fromDate, toDate };
 }
@@ -150,7 +150,7 @@ function api_response(file, url) {
 		const range = date_range(url);
 		const ledger = load_ledger(file);
 		const account = ledger.accounts.find(current => current.id === accountId);
-		if (!account) throw new HttpError(404, `Account sconosciuto: ${accountId}`);
+		if (!account) throw new HttpError(404, `Unknown account: ${accountId}`);
 		return {
 			file: basename(file), account: serialize_account(account), from: range.from, to: range.to,
 			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
@@ -161,7 +161,7 @@ function api_response(file, url) {
 			})),
 		};
 	}
-	throw new HttpError(404, 'Risorsa non trovata.');
+	throw new HttpError(404, 'Resource not found.');
 }
 
 function send(response, status, type, body) {
@@ -182,7 +182,7 @@ function create_zampone(file) {
 	return http.createServer((request, response) => {
 		const url = new URL(request.url, 'http://localhost');
 		try {
-			if (request.method !== 'GET') throw new HttpError(405, 'Metodo non consentito.');
+			if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
 			if (url.pathname.startsWith('/api/')) {
 				send_json(response, 200, api_response(ledgerFile, url));
 				return;

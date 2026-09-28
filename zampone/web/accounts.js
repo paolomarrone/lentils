@@ -3,7 +3,7 @@ import { date_input, date_text, el, empty, route_link } from './components.js';
 import { router } from './router.js';
 
 function filter(route) {
-	const form = el('form', { className: 'filters' }, [date_input('at', route.at, 'al'), el('button', {}, 'mostra')]);
+	const form = el('form', { className: 'filters' }, [date_input('at', route.at, 'as of'), el('button', {}, 'show')]);
 	if (route.at) form.append(route_link('×', router.href({ view: 'accounts' }), 'clear'));
 	form.addEventListener('submit', event => {
 		event.preventDefault();
@@ -14,7 +14,7 @@ function filter(route) {
 
 function range_filter(route) {
 	const form = el('form', { className: 'filters' }, [
-		date_input('from', route.from, 'dal'), date_input('to', route.to, 'al'), el('button', {}, 'mostra'),
+		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'), el('button', {}, 'show'),
 	]);
 	if (route.from || route.to) {
 		form.append(route_link('×', router.href({ view: 'account', accountId: route.accountId }), 'clear'));
@@ -46,7 +46,7 @@ async function accounts_page(route) {
 		controls: filter(route),
 		content: rows.length
 			? el('table', { className: 'accounts' }, el('tbody', {}, rows))
-			: empty('Nessun account.'),
+			: empty('No accounts.'),
 	};
 }
 
@@ -55,7 +55,7 @@ async function account_page(route) {
 		from: route.from, to: route.to,
 	});
 	const showAccount = payload.rows.some(row => row.entry.account !== route.accountId);
-	const headings = ['Data', 'Descrizione', ...(showAccount ? ['Account'] : []), 'Movimento', 'Saldo'];
+	const headings = ['Date', 'Description', ...(showAccount ? ['Account'] : []), 'Amount', 'Balance'];
 	const head = el('thead', {}, el('tr', {}, headings.map(label => el('th', {}, label))));
 	const rows = payload.rows.map(row => el('tr', { className: row.entry.inferred ? 'inferred' : '' }, [
 		el('td', { className: 'date' }, date_text(row.date)),
@@ -71,7 +71,7 @@ async function account_page(route) {
 		controls: range_filter(route),
 		content: rows.length
 			? el('div', { className: 'scroll' }, el('table', { className: 'register' }, [head, el('tbody', {}, rows)]))
-			: empty('Nessun movimento.'),
+			: empty('No entries.'),
 	};
 }
 

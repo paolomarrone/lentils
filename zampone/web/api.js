@@ -10,7 +10,7 @@ async function request(path, params) {
 	const response = await fetch(api_url(path, params), { headers: { Accept: 'application/json' } });
 	const payload = await response.json();
 	if (!response.ok) {
-		const error = new Error(payload.error || response.statusText || 'Richiesta fallita.');
+		const error = new Error(payload.error || response.statusText || 'Request failed.');
 		error.status = response.status;
 		throw error;
 	}

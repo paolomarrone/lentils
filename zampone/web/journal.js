@@ -4,7 +4,7 @@ import { router } from './router.js';
 
 function controls(route) {
 	const form = el('form', { className: 'filters' }, [
-		date_input('from', route.from, 'dal'), date_input('to', route.to, 'al'), el('button', {}, 'mostra'),
+		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'), el('button', {}, 'show'),
 	]);
 	if (route.from || route.to) form.append(route_link('×', router.href({ view: 'journal' }), 'clear'));
 	form.addEventListener('submit', event => {
@@ -42,13 +42,13 @@ async function journal_page(route) {
 	const payload = await request('/api/journal', { from: route.from, to: route.to });
 	const bodies = payload.records.map(record => el('tbody', {}, record_rows(record)));
 	const table = el('table', { className: 'journal' }, [
-		el('thead', {}, el('tr', {}, ['Data', 'Descrizione', 'Account', 'Movimento'].map(label => el('th', {}, label)))),
+		el('thead', {}, el('tr', {}, ['Date', 'Description', 'Account', 'Amount'].map(label => el('th', {}, label)))),
 		...bodies,
 	]);
 	return {
 		file: payload.file,
 		controls: controls(route),
-		content: bodies.length ? el('div', { className: 'scroll' }, table) : empty('Nessuna transazione.'),
+		content: bodies.length ? el('div', { className: 'scroll' }, table) : empty('No transactions.'),
 	};
 }
 

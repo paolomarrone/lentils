@@ -4,7 +4,7 @@ import { router } from './router.js';
 
 function controls(route) {
 	const form = el('form', { className: 'filters' }, [
-		date_input('from', route.from, 'dal'), date_input('to', route.to, 'al'), el('button', {}, 'mostra'),
+		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'), el('button', {}, 'show'),
 	]);
 	if (route.from || route.to) form.append(route_link('×', router.href({ view: 'analysis' }), 'clear'));
 	form.addEventListener('submit', event => {
@@ -30,7 +30,7 @@ function draw_activity(d3, host, records) {
 	const step = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(width / 95))));
 	const ticks = data.filter((_, index) => index % step === 0).map(value => value.date);
 	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
-		.attr('aria-label', 'Transazioni per giorno');
+		.attr('aria-label', 'Transactions per day');
 	svg.append('g').attr('class', 'grid').attr('transform', `translate(${margin.left},0)`)
 		.call(d3.axisLeft(y).ticks(tickCount).tickSize(-(width - margin.left - margin.right)).tickFormat(''));
 	svg.append('g').selectAll('rect').data(data).join('rect')
@@ -50,18 +50,18 @@ async function analysis_page(route) {
 		import('d3'),
 	]);
 	if (!payload.records.length) {
-		return { file: payload.file, controls: controls(route), content: empty('Nessuna transazione.') };
+		return { file: payload.file, controls: controls(route), content: empty('No transactions.') };
 	}
 	const postings = payload.records.reduce((total, record) => total + record.entries.length, 0);
 	const days = new Set(payload.records.map(record => record.date.slice(0, 10))).size;
 	const chart = el('div', { className: 'chart' });
 	const content = el('div', { className: 'analysis' }, [
 		el('div', { className: 'facts' }, [
-			el('div', {}, [el('strong', {}, payload.records.length), el('span', {}, 'transazioni')]),
-			el('div', {}, [el('strong', {}, postings), el('span', {}, 'movimenti')]),
-			el('div', {}, [el('strong', {}, days), el('span', {}, 'giorni attivi')]),
+			el('div', {}, [el('strong', {}, payload.records.length), el('span', {}, 'transactions')]),
+			el('div', {}, [el('strong', {}, postings), el('span', {}, 'postings')]),
+			el('div', {}, [el('strong', {}, days), el('span', {}, 'active days')]),
 		]),
-		el('section', { className: 'chart-section' }, [el('h2', {}, 'Attività'), chart]),
+		el('section', { className: 'chart-section' }, [el('h2', {}, 'Activity'), chart]),
 	]);
 	return {
 		file: payload.file,
