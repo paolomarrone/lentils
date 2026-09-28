@@ -82,3 +82,10 @@ numeric cost and a price are present, cost determines the posting's balance weig
 **Migration:** investment purchases previously written with `@` or `@@` must use
 `{cost}` or `{{total cost}}`. Existing investment sales need `{}` before the price.
 `@` and `@@` alone now convert posting values without tracking cost basis.
+
+## License
+
+Lentils is released under the MIT License. Copyright (c) 2025, 2026 Paolo Marrone.
+
+This repository includes [big.js v7.0.1](https://github.com/MikeMcl/big.js),
+released under the MIT License. Copyright (c) 2025 Michael Mclaughlin.
