@@ -1,0 +1,162 @@
+:root {
+	color-scheme: light;
+	font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	font-size: 14px;
+	color: #24221f;
+	background: #f5f3ef;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+a { color: inherit; }
+
+header {
+	min-height: 48px;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 7px 16px;
+	border-bottom: 1px solid #d9d5ce;
+	background: #ebe7df;
+}
+
+.brand {
+	flex: none;
+	font-weight: 750;
+	letter-spacing: -.03em;
+	text-decoration: none;
+	color: #8f2f23;
+}
+
+.file { flex: none; color: #77716a; }
+
+.context {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.filters {
+	flex: none;
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	white-space: nowrap;
+	color: #6d6760;
+}
+
+input, button {
+	font: inherit;
+	color: inherit;
+	border: 1px solid #c8c3bb;
+	border-radius: 3px;
+	background: #faf9f7;
+}
+
+input { padding: 4px 6px; }
+
+button {
+	padding: 4px 9px;
+	cursor: pointer;
+}
+
+button:hover { border-color: #8f2f23; }
+
+.clear {
+	font-size: 18px;
+	line-height: 1;
+	text-decoration: none;
+	color: #8f2f23;
+}
+
+main { width: 100%; }
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+
+th, td {
+	padding: 8px 14px;
+	border-bottom: 1px solid #dfdbd4;
+	text-align: left;
+	vertical-align: top;
+}
+
+th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding-top: 7px;
+	padding-bottom: 7px;
+	font-size: 11px;
+	font-weight: 650;
+	letter-spacing: .045em;
+	text-transform: uppercase;
+	color: #77716a;
+	background: #ebe7df;
+}
+
+tbody tr:hover { background: #eeebe5; }
+
+.account {
+	width: 28%;
+	padding-left: calc(14px + var(--depth) * 20px);
+}
+
+.account a {
+	display: block;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.inventory,
+.amount,
+.balance {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.inventory {
+	text-align: right;
+	color: #514d48;
+}
+
+.closed { color: #8a857e; }
+
+.register .date { width: 150px; white-space: nowrap; }
+.register .description { width: 30%; }
+.register .posting-account { width: 24%; }
+.register .amount, .register .balance { white-space: nowrap; }
+.register .balance { text-align: right; }
+
+.empty, .error {
+	margin: 0;
+	padding: 20px 16px;
+	color: #77716a;
+}
+
+.error {
+	color: #8f2f23;
+	white-space: pre-wrap;
+}
+
+@media (max-width: 720px) {
+	header { flex-wrap: wrap; gap: 8px 12px; }
+	.file { display: none; }
+	.context { order: 3; width: 100%; }
+	.filters { gap: 6px; }
+	.filters label { font-size: 0; }
+	.filters input { font-size: 14px; max-width: 132px; }
+	.scroll { overflow-x: auto; }
+	.register { min-width: 760px; }
+	.account { width: 38%; }
+	th, td { padding-right: 10px; padding-left: 10px; }
+	.account { padding-left: calc(10px + var(--depth) * 16px); }
+}
