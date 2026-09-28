@@ -20,42 +20,64 @@ async function with_server(run) {
 	}
 }
 
-test('zampone renders the account tree and date snapshot', async () => {
+test('zampone serves its SPA shell and frontend modules', async () => {
 	await with_server(async base => {
-		const response = await fetch(`${base}/?at=2040-01-09`);
-		const html = await response.text();
+		for (const path of ['/', '/accounts/Assets%3AInvestments', '/journal', '/analysis']) {
+			const response = await fetch(base + path);
+			const html = await response.text();
+			assert.equal(response.status, 200);
+			assert.match(response.headers.get('content-type'), /^text\/html/);
+			assert.match(html, /<script type="module" src="\/app\.js"><\/script>/);
+			assert.match(html, /data-view="analysis"/);
+		}
 
-		assert.equal(response.status, 200);
-		assert.match(response.headers.get('content-type'), /^text\/html/);
-		assert.match(html, /<a class="brand" href="\/">zampone<\/a>/);
-		assert.match(html, /href="\/account\/Assets%3AInvestments\?to=2040-01-09"/);
-		assert.match(html, />Average<\/a>/);
-		assert.match(html, /10 DEMOFUND \{12 EUR\}/);
-		assert.doesNotMatch(html, /DEMOBOND/);
+		const module = await fetch(`${base}/accounts.js`);
+		assert.equal(module.status, 200);
+		assert.match(module.headers.get('content-type'), /^text\/javascript/);
+		assert.match(await module.text(), /async function accounts_page/);
 	});
 });
 
-test('zampone renders filtered descendant registers and errors', async () => {
+test('zampone exposes account snapshots, registers, and journal records', async () => {
 	await with_server(async base => {
-		const response = await fetch(`${base}/account/Assets%3AInvestments?from=2040-01-10&to=2040-01-14`);
-		const html = await response.text();
+		const accountsResponse = await fetch(`${base}/api/accounts?at=2040-01-09`);
+		const accounts = await accountsResponse.json();
+		assert.equal(accountsResponse.status, 200);
+		assert.equal(accounts.file, 'test.lentils');
+		assert.match(accounts.accounts.find(account => account.id === 'Assets:Investments').inventory, /10 DEMOFUND/);
+		assert.doesNotMatch(accounts.accounts.find(account => account.id === 'Assets:Investments').inventory, /DEMOBOND/);
 
-		assert.equal(response.status, 200);
-		assert.match(html, /Assets:Investments:FirstIn/);
-		assert.match(html, /Example FIFO purchase/);
-		assert.match(html, /Example average-cost sale/);
-		assert.doesNotMatch(html, /Example average-cost purchase/);
+		const registerResponse = await fetch(`${base}/api/register/Assets%3AInvestments?from=2040-01-10&to=2040-01-14`);
+		const accountRegister = await registerResponse.json();
+		assert.equal(registerResponse.status, 200);
+		assert.equal(accountRegister.account.id, 'Assets:Investments');
+		assert.deepEqual(accountRegister.rows.map(row => row.description), [
+			'Example FIFO purchase', 'Example FIFO addition', 'Example investment transfer',
+			'Example investment transfer', 'Example average-cost sale', 'Example FIFO sale',
+		]);
 
-		const missing = await fetch(`${base}/account/Missing`);
+		const journalResponse = await fetch(`${base}/api/journal?from=2040-01-13&to=2040-01-14`);
+		const journal = await journalResponse.json();
+		assert.equal(journalResponse.status, 200);
+		assert.deepEqual(journal.records.map(record => record.description), [
+			'Example average-cost sale', 'Example FIFO sale',
+		]);
+		assert.equal(journal.records[0].entries.at(-1).inferred, true);
+	});
+});
+
+test('zampone returns JSON errors for invalid API requests', async () => {
+	await with_server(async base => {
+		const missing = await fetch(`${base}/api/register/Missing`);
 		assert.equal(missing.status, 404);
-		assert.match(await missing.text(), /Account sconosciuto: Missing/);
+		assert.match((await missing.json()).error, /Account sconosciuto/);
 
-		const invalid = await fetch(`${base}/?at=2040-02-30`);
+		const invalid = await fetch(`${base}/api/accounts?at=2040-02-30`);
 		assert.equal(invalid.status, 400);
-		assert.match(await invalid.text(), /Data non valida/);
+		assert.match((await invalid.json()).error, /Data non valida/);
 
-		const reversed = await fetch(`${base}/account/Assets?from=2040-01-02&to=2040-01-01`);
+		const reversed = await fetch(`${base}/api/journal?from=2040-01-02&to=2040-01-01`);
 		assert.equal(reversed.status, 400);
-		assert.match(await reversed.text(), /data iniziale deve precedere/i);
+		assert.match((await reversed.json()).error, /data iniziale deve precedere/i);
 	});
 });

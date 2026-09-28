@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>zampone</title>
+	<link rel="stylesheet" href="/style.css">
+	<script type="importmap">
+		{ "imports": { "d3": "https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm" } }
+	</script>
+</head>
+<body>
+	<header>
+		<a class="brand" data-route href="/accounts">zampone</a>
+		<span class="file" id="fileName"></span>
+		<nav aria-label="Sezioni">
+			<a data-route data-view="accounts" href="/accounts">Conti</a>
+			<a data-route data-view="journal" href="/journal">Giornale</a>
+			<a data-route data-view="analysis" href="/analysis">Analisi</a>
+		</nav>
+		<span class="context" id="context"></span>
+		<div class="controls" id="controls"></div>
+	</header>
+	<div class="alert" id="alert" role="alert" hidden></div>
+	<main id="content" aria-live="polite"></main>
+	<script type="module" src="/app.js"></script>
+</body>
+</html>

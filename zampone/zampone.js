@@ -9,21 +9,23 @@ import { parse, evaluate } from '../lentils.js';
 import { format_account_inventory, format_entry } from '../lentils-format.js';
 import { register } from '../lentils-register.js';
 
-const style = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+const web = new URL('./web/', import.meta.url);
+const assets = new Map([
+	['/app.js', ['app.js', 'text/javascript']],
+	['/api.js', ['api.js', 'text/javascript']],
+	['/router.js', ['router.js', 'text/javascript']],
+	['/components.js', ['components.js', 'text/javascript']],
+	['/accounts.js', ['accounts.js', 'text/javascript']],
+	['/journal.js', ['journal.js', 'text/javascript']],
+	['/analysis.js', ['analysis.js', 'text/javascript']],
+	['/style.css', ['style.css', 'text/css']],
+]);
 
 class HttpError extends Error {
 	constructor(status, message) {
 		super(message);
 		this.status = status;
 	}
-}
-
-function escape_html(value) {
-	return String(value)
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;');
 }
 
 function parse_day(value, next = false) {
@@ -37,145 +39,167 @@ function parse_day(value, next = false) {
 	return date;
 }
 
-function load_ledger(file, at) {
+function date_range(url) {
+	const from = url.searchParams.get('from') ?? '';
+	const to = url.searchParams.get('to') ?? '';
+	const fromDate = parse_day(from);
+	const toDate = parse_day(to, true);
+	if (fromDate && toDate && fromDate >= toDate) {
+		throw new HttpError(400, 'La data iniziale deve precedere quella finale.');
+	}
+	return { from, to, fromDate, toDate };
+}
+
+function load_ledger(file, before) {
 	const input = readFileSync(file, 'utf8');
 	try {
 		const parsed = parse(input);
 		const ledger = evaluate(parsed);
-		return at ? evaluate(parsed, { before: parse_day(at, true) }) : ledger;
+		return before ? evaluate(parsed, { before }) : ledger;
 	} catch (error) {
-		if (error instanceof HttpError) throw error;
 		throw new HttpError(422, error.message);
 	}
 }
 
-function layout(file, context, controls, content) {
-	const title = context ? `${context} · zampone` : 'zampone';
-	return `<!doctype html>
-<html lang="it">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>${escape_html(title)}</title>
-	<link rel="stylesheet" href="/style.css">
-</head>
-<body>
-	<header>
-		<a class="brand" href="/">zampone</a>
-		<span class="file">${escape_html(basename(file))}</span>
-		${context ? `<span class="context">${escape_html(context)}</span>` : ''}
-		${controls}
-	</header>
-	<main>${content}</main>
-</body>
-</html>`;
+function amounts(values) {
+	return Object.fromEntries(Object.entries(values).map(([commodity, amount]) => [commodity, amount.toString()]));
 }
 
-function account_rows(account, depth, query) {
-	const inventory = format_account_inventory(account.rolled ?? account) || '—';
-	const leaf = account.id.split(':').at(-1);
-	let rows = `<tr class="${account.open ? '' : 'closed'}">
-	<td class="account" style="--depth:${depth}"><a href="/account/${encodeURIComponent(account.id)}${query}" title="${escape_html(account.id)}">${escape_html(leaf)}</a></td>
-	<td class="inventory">${escape_html(inventory)}</td>
-</tr>`;
-	for (const child of account.children) rows += account_rows(child, depth + 1, query);
-	return rows;
+function serialize_lot(lot) {
+	return {
+		amount: lot.amount.toString(),
+		commodity: lot.commodity,
+		cost_amount: lot.cost_amount.toString(),
+		total_cost_amount: lot.total_cost_amount.toString(),
+		cost_commodity: lot.cost_commodity,
+		date: lot.date.toISOString(),
+	};
 }
 
-function render_accounts(file, ledger, at = '') {
-	const query = at ? `?to=${encodeURIComponent(at)}` : '';
-	const roots = ledger.accounts.filter(account => !account.parent);
-	const rows = roots.map(account => account_rows(account, 0, query)).join('');
-	const controls = `<form class="filters" method="get">
-	<label>al <input type="date" name="at" value="${escape_html(at)}"></label>
-	<button>mostra</button>${at ? '<a class="clear" href="/" aria-label="Rimuovi filtro">×</a>' : ''}
-</form>`;
-	return layout(file, '', controls,
-		rows ? `<table class="accounts"><tbody>${rows}</tbody></table>` : '<p class="empty">Nessun account.</p>');
+function serialize_account(account) {
+	const inventory = account.rolled ?? account;
+	return {
+		id: account.id,
+		parent: account.parent?.id ?? null,
+		children: account.children.map(child => child.id),
+		open: account.open,
+		booking_method: account.booking_method,
+		inventory: format_account_inventory(inventory),
+		commodities: amounts(inventory.commodities),
+		lots: Object.values(inventory.lots).flat().map(serialize_lot),
+	};
 }
 
-function format_date(date) {
-	const iso = date.toISOString();
-	return iso.endsWith('T00:00:00.000Z')
-		? iso.slice(0, 10)
-		: iso.slice(0, 16).replace('T', ' ');
+function serialize_valuation(valuation) {
+	if (!valuation) return valuation;
+	return {
+		amount: valuation.amount?.toString(),
+		total_amount: valuation.total_amount?.toString(),
+		commodity: valuation.commodity,
+	};
+}
+
+function serialize_entry(entry) {
+	return {
+		account: entry.account,
+		amount: entry.amount.toString(),
+		commodity: entry.commodity,
+		cost: serialize_valuation(entry.cost),
+		price: serialize_valuation(entry.price),
+		inferred: Boolean(entry.inferred),
+		display: format_entry(entry),
+	};
 }
 
 function description(info) {
 	return info.startsWith('"') && info.endsWith('"') ? info.slice(1, -1) : info;
 }
 
-function render_register(file, ledger, accountId, from = '', to = '') {
-	if (!ledger.accounts.some(account => account.id === accountId)) {
-		throw new HttpError(404, `Account sconosciuto: ${accountId}`);
-	}
-	const fromDate = parse_day(from);
-	const toDate = parse_day(to, true);
-	if (fromDate && toDate && fromDate >= toDate) {
-		throw new HttpError(400, 'La data iniziale deve precedere quella finale.');
-	}
-	const rows = register(ledger, accountId, fromDate, toDate);
-	const showAccount = rows.some(row => row.entry.account !== accountId);
-	const head = `<thead><tr><th>Data</th><th>Descrizione</th>${showAccount ? '<th>Account</th>' : ''}<th>Movimento</th><th>Saldo</th></tr></thead>`;
-	const body = rows.map(row => `<tr>
-	<td class="date">${escape_html(format_date(row.date))}</td>
-	<td class="description">${escape_html(description(row.info))}</td>
-	${showAccount ? `<td class="posting-account">${escape_html(row.entry.account)}</td>` : ''}
-	<td class="amount">${escape_html(format_entry(row.entry))}</td>
-	<td class="balance">${escape_html(`${row.balance.toString()} ${row.entry.commodity}`)}</td>
-</tr>`).join('');
-	const controls = `<form class="filters" method="get">
-	<label>dal <input type="date" name="from" value="${escape_html(from)}"></label>
-	<label>al <input type="date" name="to" value="${escape_html(to)}"></label>
-	<button>mostra</button>${from || to ? `<a class="clear" href="/account/${encodeURIComponent(accountId)}" aria-label="Rimuovi filtri">×</a>` : ''}
-</form>`;
-	const content = body
-		? `<div class="scroll"><table class="register">${head}<tbody>${body}</tbody></table></div>`
-		: '<p class="empty">Nessun movimento.</p>';
-	return layout(file, accountId, controls, content);
+function serialize_record(record) {
+	return {
+		line: record.line,
+		date: record.date.toISOString(),
+		description: description(record.info),
+		tags: record.tags?.split(/\s+/) ?? [],
+		entries: record.entries.map(serialize_entry),
+	};
 }
 
-function render_error(file, error) {
-	return layout(file, '', '', `<p class="error">${escape_html(error.message)}</p>`);
+function records_in_range(ledger, from, to) {
+	return ledger.statements.filter(statement =>
+		statement.type === 'record' && (!from || statement.date >= from) && (!to || statement.date < to)
+	);
+}
+
+function api_response(file, url) {
+	if (url.pathname === '/api/accounts') {
+		const at = url.searchParams.get('at') ?? '';
+		const ledger = load_ledger(file, parse_day(at, true));
+		return { file: basename(file), at, accounts: ledger.accounts.map(serialize_account) };
+	}
+	if (url.pathname === '/api/journal') {
+		const range = date_range(url);
+		const ledger = load_ledger(file);
+		return {
+			file: basename(file), from: range.from, to: range.to,
+			records: records_in_range(ledger, range.fromDate, range.toDate).map(serialize_record),
+		};
+	}
+	if (url.pathname.startsWith('/api/register/')) {
+		const accountId = decodeURIComponent(url.pathname.slice('/api/register/'.length));
+		const range = date_range(url);
+		const ledger = load_ledger(file);
+		const account = ledger.accounts.find(current => current.id === accountId);
+		if (!account) throw new HttpError(404, `Account sconosciuto: ${accountId}`);
+		return {
+			file: basename(file), account: serialize_account(account), from: range.from, to: range.to,
+			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
+				date: row.date.toISOString(),
+				description: description(row.info),
+				entry: serialize_entry(row.entry),
+				balance: row.balance.toString(),
+			})),
+		};
+	}
+	throw new HttpError(404, 'Risorsa non trovata.');
 }
 
 function send(response, status, type, body) {
 	response.writeHead(status, {
 		'content-type': `${type}; charset=utf-8`,
 		'content-length': Buffer.byteLength(body),
+		'cache-control': 'no-cache',
 	});
 	response.end(body);
+}
+
+function send_json(response, status, value) {
+	send(response, status, 'application/json', JSON.stringify(value));
 }
 
 function create_zampone(file) {
 	const ledgerFile = resolve(file);
 	return http.createServer((request, response) => {
+		const url = new URL(request.url, 'http://localhost');
 		try {
 			if (request.method !== 'GET') throw new HttpError(405, 'Metodo non consentito.');
-			const url = new URL(request.url, 'http://localhost');
-			if (url.pathname === '/style.css') {
-				send(response, 200, 'text/css', style);
+			if (url.pathname.startsWith('/api/')) {
+				send_json(response, 200, api_response(ledgerFile, url));
 				return;
 			}
-			if (url.pathname === '/') {
-				const at = url.searchParams.get('at') ?? '';
-				send(response, 200, 'text/html', render_accounts(ledgerFile, load_ledger(ledgerFile, at), at));
+			const asset = assets.get(url.pathname);
+			if (asset) {
+				send(response, 200, asset[1], readFileSync(new URL(asset[0], web), 'utf8'));
 				return;
 			}
-			if (url.pathname.startsWith('/account/')) {
-				const accountId = decodeURIComponent(url.pathname.slice('/account/'.length));
-				if (!accountId) throw new HttpError(404, 'Pagina non trovata.');
-				const from = url.searchParams.get('from') ?? '';
-				const to = url.searchParams.get('to') ?? '';
-				send(response, 200, 'text/html', render_register(
-					ledgerFile, load_ledger(ledgerFile), accountId, from, to
-				));
-				return;
-			}
-			throw new HttpError(404, 'Pagina non trovata.');
+			send(response, 200, 'text/html', readFileSync(new URL('index.html', web), 'utf8'));
 		} catch (error) {
 			const status = error.status ?? 500;
-			send(response, status, 'text/html', render_error(ledgerFile, error));
+			if (url.pathname.startsWith('/api/')) {
+				send_json(response, status, { error: error.message });
+			} else {
+				send(response, status, 'text/plain', error.message);
+			}
 		}
 	});
 }
@@ -187,8 +211,7 @@ function main(args) {
 		console.error('Usage: node zampone/zampone.js <ledger> [port]');
 		return 1;
 	}
-	const server = create_zampone(file);
-	server.listen(port, '127.0.0.1', () => {
+	create_zampone(file).listen(port, '127.0.0.1', () => {
 		console.log(`zampone · http://127.0.0.1:${port}`);
 	});
 	return 0;

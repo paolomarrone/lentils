@@ -1,0 +1,203 @@
+:root {
+	color-scheme: light;
+	font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	font-size: 14px;
+	color: #24221f;
+	background: #f5f3ef;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: inherit; }
+
+header {
+	min-height: 50px;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 6px 14px;
+	border-bottom: 1px solid #d9d5ce;
+	background: #ebe7df;
+}
+
+.brand {
+	flex: none;
+	font-weight: 750;
+	letter-spacing: -.03em;
+	text-decoration: none;
+	color: #8f2f23;
+}
+
+.file {
+	flex: none;
+	max-width: 180px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #77716a;
+}
+
+nav { display: flex; align-self: stretch; }
+
+nav a {
+	display: flex;
+	align-items: center;
+	padding: 0 10px;
+	border-bottom: 2px solid transparent;
+	text-decoration: none;
+	color: #625d57;
+}
+
+nav a:hover, nav a.active { color: #24221f; border-bottom-color: #8f2f23; }
+
+.context {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.context:empty { display: none; }
+
+.controls {
+	flex: none;
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+}
+
+.filters {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	white-space: nowrap;
+	color: #6d6760;
+}
+
+input, button {
+	font: inherit;
+	color: inherit;
+	border: 1px solid #c8c3bb;
+	border-radius: 3px;
+	background: #faf9f7;
+}
+
+input { padding: 4px 6px; }
+button { padding: 4px 9px; cursor: pointer; }
+button:hover { border-color: #8f2f23; }
+
+.clear {
+	font-size: 18px;
+	line-height: 1;
+	text-decoration: none;
+	color: #8f2f23;
+}
+
+main { width: 100%; }
+main[aria-busy="true"] { opacity: .55; }
+
+.alert, .error, .empty {
+	margin: 0;
+	padding: 18px 14px;
+}
+
+.alert, .error { color: #8f2f23; }
+.empty { color: #77716a; }
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+
+th, td {
+	padding: 7px 14px;
+	border-bottom: 1px solid #dfdbd4;
+	text-align: left;
+	vertical-align: top;
+}
+
+th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	font-size: 11px;
+	font-weight: 650;
+	letter-spacing: .045em;
+	text-transform: uppercase;
+	color: #77716a;
+	background: #ebe7df;
+}
+
+tbody tr:hover { background: #eeebe5; }
+
+.account {
+	width: 28%;
+	padding-left: calc(14px + var(--depth) * 20px);
+}
+
+.account a { display: block; font-weight: 600; text-decoration: none; }
+.inventory { text-align: right; color: #514d48; }
+.closed { color: #8a857e; }
+
+.inventory, .amount, .balance {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.date { width: 150px; white-space: nowrap; }
+.description { width: 30%; }
+.posting-account { width: 24%; }
+.posting-account a { text-decoration-color: #b8b1a8; text-underline-offset: 2px; }
+.amount, .balance { white-space: nowrap; }
+.balance { text-align: right; }
+.inferred .amount { color: #8f2f23; }
+
+.journal tbody + tbody { border-top: 1px solid #c8c3bb; }
+.journal .tag {
+	display: inline-block;
+	margin-left: 7px;
+	font-size: 11px;
+	color: #8f2f23;
+}
+
+.analysis { padding-bottom: 20px; }
+
+.facts {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	border-bottom: 1px solid #d9d5ce;
+}
+
+.facts div { padding: 14px; border-right: 1px solid #d9d5ce; }
+.facts div:last-child { border-right: 0; }
+.facts strong { display: block; font-size: 22px; line-height: 1.15; }
+.facts span { color: #77716a; }
+
+.chart-section { padding: 14px; }
+.chart-section h2 { margin: 0 0 8px; font-size: 14px; }
+.chart { width: 100%; min-height: 320px; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart rect { fill: #8f2f23; }
+.chart .axis { color: #77716a; }
+.chart .grid { color: #dedad3; }
+.chart .grid .domain { display: none; }
+
+@media (max-width: 760px) {
+	header { flex-wrap: wrap; gap: 5px 10px; }
+	.file { display: none; }
+	nav { order: 3; width: 100%; height: 36px; }
+	nav a { flex: 1; justify-content: center; }
+	.context { order: 4; flex-basis: 100%; }
+	.controls { margin-left: auto; }
+	.filters { gap: 5px; }
+	.filters label { font-size: 0; }
+	.filters input { max-width: 128px; font-size: 14px; }
+	.scroll { overflow-x: auto; }
+	.register, .journal { min-width: 760px; }
+	.account { width: 38%; padding-left: calc(10px + var(--depth) * 16px); }
+	th, td { padding-right: 10px; padding-left: 10px; }
+	.facts div { padding: 11px; }
+	.facts strong { font-size: 19px; }
+	.chart-section { padding: 10px; }
+}
