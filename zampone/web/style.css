@@ -188,10 +188,7 @@ tbody tr:hover { background: #eeebe5; }
 .chart-section h2 { margin: 0 0 8px; font-size: 14px; }
 .chart { width: 100%; min-height: 320px; }
 .chart svg { display: block; width: 100%; height: auto; }
-.chart rect { fill: #8f2f23; }
 .chart .axis { color: #77716a; }
-.chart .grid { color: #dedad3; }
-.chart .grid .domain { display: none; }
 
 .gush-facts {
 	display: grid;

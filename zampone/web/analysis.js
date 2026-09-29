@@ -30,35 +30,6 @@ function controls(route, accounts, commodities, accountId, commodity) {
 	return form;
 }
 
-function draw_activity(d3, host, records) {
-	const data = Array.from(d3.rollup(records, values => values.length, record => record.date.slice(0, 10)),
-		([date, count]) => ({ date, count })).sort((left, right) => left.date.localeCompare(right.date));
-	const width = Math.max(360, host.clientWidth || 960);
-	const height = 320;
-	const margin = { top: 18, right: 16, bottom: 38, left: 42 };
-	const maxCount = d3.max(data, value => value.count) || 1;
-	const tickCount = Math.min(4, maxCount);
-	const x = d3.scaleBand().domain(data.map(value => value.date))
-		.range([margin.left, width - margin.right]).padding(.2);
-	const y = d3.scaleLinear().domain([0, maxCount]).nice()
-		.range([height - margin.bottom, margin.top]);
-	const step = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(width / 95))));
-	const ticks = data.filter((_, index) => index % step === 0).map(value => value.date);
-	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
-		.attr('aria-label', 'Transactions per day');
-	svg.append('g').attr('class', 'grid').attr('transform', `translate(${margin.left},0)`)
-		.call(d3.axisLeft(y).ticks(tickCount).tickSize(-(width - margin.left - margin.right)).tickFormat(''));
-	svg.append('g').selectAll('rect').data(data).join('rect')
-		.attr('x', value => x(value.date)).attr('y', value => y(value.count))
-		.attr('width', x.bandwidth()).attr('height', value => y(0) - y(value.count))
-		.append('title').text(value => `${value.date}: ${value.count}`);
-	svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${height - margin.bottom})`)
-		.call(d3.axisBottom(x).tickValues(ticks).tickSizeOuter(0));
-	svg.append('g').attr('class', 'axis').attr('transform', `translate(${margin.left},0)`)
-		.call(d3.axisLeft(y).ticks(tickCount).tickFormat(d3.format('d')));
-	host.replaceChildren(svg.node());
-}
-
 function draw_gush(d3, host, data, commodity) {
 	host.replaceChildren();
 	const width = Math.max(360, host.clientWidth || 960);
@@ -254,11 +225,6 @@ async function analysis_page(route) {
 			section.append(el('p', { className: 'empty' }, 'No changes.'));
 		}
 		content.append(section);
-	}
-	if (payload.records.length) {
-		const chart = el('div', { className: 'chart' });
-		content.append(el('section', { className: 'chart-section' }, [el('h2', {}, 'Activity'), chart]));
-		mounts.push(() => draw_activity(d3, chart, payload.records));
 	}
 	return {
 		file: payload.file,
