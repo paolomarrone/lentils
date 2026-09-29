@@ -65,7 +65,8 @@ function draw_gush(d3, host, data, commodity) {
 	const height = 380;
 	const margin = { top: 44, right: 18, bottom: 38, left: 18 };
 	const center = (margin.top + height - margin.bottom) / 2;
-	const dates = data.events.map(event => new Date(event.date));
+	const events = data.events.map(event => ({ ...event, time: new Date(event.date) }));
+	const dates = events.map(event => event.time);
 	let [start, end] = d3.extent(dates);
 	if (+start === +end) {
 		start = new Date(+start - 86400000);
@@ -74,19 +75,39 @@ function draw_gush(d3, host, data, commodity) {
 	const x = d3.scaleUtc().domain([start, end]).range([margin.left, width - margin.right]);
 	const maximum = d3.max([
 		Math.abs(data.initial), Math.abs(data.final),
-		...data.events.flatMap(event => [Math.abs(event.before), Math.abs(event.after), Math.abs(event.amount)]),
+		...events.flatMap(event => [Math.abs(event.before), Math.abs(event.after)]),
 	]) || 1;
-	const thickness = d3.scaleLinear().domain([0, maximum]).range([0, 92]);
-	const flow_width = value => Math.max(1, thickness(Math.abs(value)) * 2);
+	const thickness = d3.scaleLinear().domain([0, maximum]).range([0, 80]);
 	const half = balance => thickness(Math.abs(balance));
 	const points = [
 		{ date: start, balance: data.initial },
-		...data.events.flatMap(event => [
-			{ date: new Date(event.date), balance: event.before },
-			{ date: new Date(event.date), balance: event.after },
+		...events.flatMap(event => [
+			{ date: event.time, balance: event.before },
+			{ date: event.time, balance: event.after },
 		]),
 		{ date: end, balance: data.final },
 	];
+	const flowEvents = events.filter(event => Math.abs(event.amount) >= 1e-10);
+
+	function interval_for(domain) {
+		const days = (domain[1] - domain[0]) / 86400000;
+		return days > 730 ? d3.utcMonth : days > 90 ? d3.utcMonday : d3.utcDay;
+	}
+
+	function buckets(domain, interval) {
+		const values = new Map();
+		for (const event of flowEvents) {
+			if (event.time < domain[0] || event.time > domain[1]) continue;
+			const date = interval.floor(event.time);
+			const key = +date;
+			const bucket = values.get(key) ?? { date, incoming: 0, outgoing: 0, count: 0 };
+			if (event.amount > 0) bucket.incoming += event.amount;
+			else bucket.outgoing -= event.amount;
+			bucket.count++;
+			values.set(key, bucket);
+		}
+		return [...values.values()];
+	}
 
 	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
 		.attr('aria-label', `Gush for ${commodity}`);
@@ -100,44 +121,63 @@ function draw_gush(d3, host, data, commodity) {
 	const body = plot.append('path').datum(points).attr('class', 'gush-body');
 	plot.append('line').attr('class', 'gush-center').attr('x1', margin.left).attr('x2', width - margin.right)
 		.attr('y1', center).attr('y2', center);
-	const flowEvents = data.events.filter(event => Math.abs(event.amount) >= 1e-10);
-	const flows = plot.append('g').selectAll('g').data(flowEvents).join('g').attr('class', 'gush-flow');
-	const visible = flows.append('path').attr('class', event => event.amount > 0 ? 'gush-in' : 'gush-out')
-		.attr('stroke-width', event => flow_width(event.amount));
-	const hit = flows.append('path').attr('class', 'gush-hit')
-		.attr('stroke-width', event => Math.max(10, flow_width(event.amount)));
+	const flowLayer = plot.append('g');
 	const tooltip = el('div', { className: 'gush-tooltip', hidden: '' });
 	host.append(svg.node(), tooltip);
 
-	function path(event, scale) {
-		const horizontal = scale(new Date(event.date));
-		const edge = event.amount > 0 ? center - half(event.before) : center + half(event.before);
-		const outer = event.amount > 0 ? margin.top - 20 : height - margin.bottom + 20;
-		const curve = d3.path();
-		curve.moveTo(horizontal, outer);
-		curve.bezierCurveTo(horizontal, (outer + edge) / 2, horizontal, (outer + edge) / 2, horizontal, edge);
-		return curve.toString();
+	function show_tooltip(mouse, bucket, interval, flows) {
+		flows.classed('dimmed', other => other !== bucket);
+		const until = new Date(+interval.offset(bucket.date, 1) - 1);
+		const first = bucket.date.toISOString().slice(0, 10);
+		const last = until.toISOString().slice(0, 10);
+		const period = first === last ? first : `${first} – ${last}`;
+		tooltip.hidden = false;
+		tooltip.textContent = `${period}\nin  +${amount(bucket.incoming, commodity)}\nout  −${amount(bucket.outgoing, commodity)}\n${bucket.count} movement${bucket.count === 1 ? '' : 's'}`;
+		const bounds = host.getBoundingClientRect();
+		tooltip.style.left = `${mouse.clientX - bounds.left}px`;
+		tooltip.style.top = `${mouse.clientY - bounds.top - 10}px`;
 	}
 
 	function update(transform) {
 		const scaled = transform.rescaleX(x);
 		axis.call(d3.axisBottom(scaled).ticks(Math.max(2, Math.floor(width / 110))).tickSizeOuter(0));
 		body.attr('d', area.x(value => scaled(value.date)));
-		visible.attr('d', event => path(event, scaled));
-		hit.attr('d', event => path(event, scaled));
-	}
 
-	flows.on('mouseenter', (mouse, event) => {
-		flows.classed('dimmed', other => other.label !== event.label);
-		tooltip.hidden = false;
-		tooltip.textContent = `${event.label}\n${event.date.slice(0, 10)}  ${event.amount > 0 ? '+' : ''}${event.amount.toLocaleString()} ${commodity}`;
-		const bounds = host.getBoundingClientRect();
-		tooltip.style.left = `${mouse.clientX - bounds.left}px`;
-		tooltip.style.top = `${mouse.clientY - bounds.top - 10}px`;
-	}).on('mouseleave', () => {
-		flows.classed('dimmed', false);
-		tooltip.hidden = true;
-	});
+		const domain = scaled.domain();
+		const interval = interval_for(domain);
+		const values = buckets(domain, interval);
+		const largest = d3.max(values, value => Math.max(value.incoming, value.outgoing)) || 1;
+		const flowHeight = d3.scaleSqrt().domain([0, largest]).range([0, 60]);
+		const flows = flowLayer.selectAll('g').data(values, value => +value.date).join(enter => {
+			const group = enter.append('g').attr('class', 'gush-flow');
+			group.append('rect').attr('class', 'gush-in');
+			group.append('rect').attr('class', 'gush-out');
+			return group;
+		});
+		flows.each(function(bucket) {
+			const next = interval.offset(bucket.date, 1);
+			const middle = new Date((+bucket.date + +next) / 2);
+			const horizontal = scaled(middle);
+			const barWidth = Math.min(18, Math.max(2, scaled(next) - scaled(bucket.date) - 2));
+			const incoming = flowHeight(bucket.incoming);
+			const outgoing = flowHeight(bucket.outgoing);
+			const group = d3.select(this);
+			group.select('.gush-in').attr('x', horizontal - barWidth / 2)
+				.attr('y', center - incoming).attr('width', barWidth).attr('height', incoming);
+			group.select('.gush-out').attr('x', horizontal - barWidth / 2)
+				.attr('y', center).attr('width', barWidth).attr('height', outgoing);
+		});
+		flows.selectAll('rect').on('mouseenter', (mouse, bucket) => show_tooltip(mouse, bucket, interval, flows))
+			.on('mousemove', mouse => {
+				const bounds = host.getBoundingClientRect();
+				tooltip.style.left = `${mouse.clientX - bounds.left}px`;
+				tooltip.style.top = `${mouse.clientY - bounds.top - 10}px`;
+			})
+			.on('mouseleave', () => {
+				flows.classed('dimmed', false);
+				tooltip.hidden = true;
+			});
+	}
 
 	const zoom = d3.zoom().scaleExtent([1, 32])
 		.translateExtent([[margin.left, 0], [width - margin.right, height]])
