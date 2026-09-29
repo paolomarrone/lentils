@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+import { load } from '../lentils-load.js';
+import { evaluate } from '../lentils.js';
+
+function fixture(files, run) {
+	const directory = mkdtempSync(join(tmpdir(), 'lentils-load-'));
+	try {
+		for (const [name, contents] of Object.entries(files)) {
+			const path = join(directory, name);
+			mkdirSync(dirname(path), { recursive: true });
+			writeFileSync(path, contents.trim());
+		}
+		run(directory);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+test('load expands nested relative includes once and preserves statement order and origin', () => {
+	fixture({
+		'main.lentils': `
+			include "accounts.lentils"
+			2001-01-01 "before"
+				Assets 1 EUR
+				Equity
+			include "nested/middle.lentils"
+			2001-01-01 "after"
+				Assets 1 EUR
+				Equity
+			include "accounts.lentils" ; duplicate
+		`,
+		'accounts.lentils': `
+			2000-01-01 open Assets
+			2000-01-01 open Equity
+		`,
+		'nested/middle.lentils': `
+			include "../other.lentils"
+			2001-01-01 "middle"
+				Assets 1 EUR
+				Equity
+		`,
+		'other.lentils': `
+			2001-01-01 "nested"
+				Assets 1 EUR
+				Equity
+		`,
+	}, directory => {
+		const parsed = load(join(directory, 'main.lentils'));
+		const records = parsed.statements.filter(statement => statement.type === 'record');
+		assert.deepEqual(records.map(record => record.info), ['"before"', '"nested"', '"middle"', '"after"']);
+		assert.deepEqual(records.map(record => record.source), [
+			'main.lentils', 'other.lentils', 'nested/middle.lentils', 'main.lentils',
+		]);
+		assert.deepEqual(records.map(record => record.line), [2, 1, 2, 6]);
+		assert.equal(evaluate(parsed).accounts.find(account => account.id === 'Assets').commodities.EUR.toString(), '4');
+	});
+});
+
+test('load reports include cycles and parse errors with their source file', () => {
+	fixture({
+		'a.lentils': 'include "b.lentils"',
+		'b.lentils': 'include "a.lentils"',
+	}, directory => {
+		assert.throws(() => load(join(directory, 'a.lentils')), /Include cycle: a\.lentils -> b\.lentils -> a\.lentils/);
+	});
+
+	fixture({
+		'main.lentils': 'include "nested/broken.lentils"',
+		'nested/broken.lentils': `
+			; first line
+			not valid
+		`,
+	}, directory => {
+		assert.throws(() => load(join(directory, 'main.lentils')), /Parsing error at nested\/broken\.lentils:2:/);
+	});
+
+	fixture({
+		'main.lentils': `
+			include "first.lentils"
+			include "second.lentils"
+		`,
+		'first.lentils': 'option "booking_method" "AVG"',
+		'second.lentils': 'option "booking_method" "FIFO"',
+	}, directory => {
+		assert.throws(() => load(join(directory, 'main.lentils')),
+			/Parsing error at second\.lentils:1:.*duplicated option: booking_method/);
+	});
+});
+
+test('evaluation errors identify the included file', () => {
+	fixture({
+		'main.lentils': `
+			include "accounts.lentils"
+			include "broken.lentils"
+		`,
+		'accounts.lentils': '2000-01-01 open Assets',
+		'broken.lentils': `
+			2001-01-01 "broken"
+				Missing 1 EUR
+				Assets
+		`,
+	}, directory => {
+		assert.throws(() => evaluate(load(join(directory, 'main.lentils'))), /broken\.lentils:1: account not open: Missing/);
+	});
+});

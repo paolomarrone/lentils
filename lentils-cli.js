@@ -2,8 +2,9 @@
 
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { parse, evaluate } from './lentils.js';
+import { evaluate } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
+import { load } from './lentils-load.js';
 import { register } from './lentils-register.js';
 
 const usage = `
@@ -70,8 +71,7 @@ function run(args, io = {}) {
 		const to = cli_options['--to'] && parse_day(cli_options['--to'], true);
 		if (from && to && from >= to) throw new Error('--from must not be after --to');
 
-		const input = readFileSync(filePath, 'utf-8');
-		const parsed = parse(input);
+		const parsed = load(filePath, { readFileSync });
 		if (command === 'parse') {
 			print_statements(parsed.options, parsed.statements, log);
 			return 0;

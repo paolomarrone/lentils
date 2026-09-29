@@ -47,6 +47,33 @@ option "booking_method" "FIFO"
 	}
 });
 
+test('CLI loads ledger includes relative to the containing file', () => {
+	const tempDir = mkdtempSync(join(tmpdir(), 'lentils-cli-'));
+	const ledgerPath = join(tempDir, 'main.lentils');
+	const output = [];
+
+	writeFileSync(join(tempDir, 'accounts.lentils'), `
+		2000-01-01 open Assets
+		2000-01-01 open Equity
+	`.trim());
+	writeFileSync(ledgerPath, `
+		include "accounts.lentils"
+		2001-01-01 "included"
+			Assets 3 EUR
+			Equity
+	`.trim());
+
+	try {
+		const exit_code = run(['balance', ledgerPath], {
+			log: (...args) => output.push(format(...args)),
+		});
+		assert.equal(exit_code, 0);
+		assert.match(output.join('\n'), /^Assets\s+3 EUR$/m);
+	} finally {
+		rmSync(tempDir, { recursive: true, force: true });
+	}
+});
+
 test('CLI runs through an installed-style symlink', () => {
 	const tempDir = mkdtempSync(join(tmpdir(), 'lentils-cli-'));
 	try {

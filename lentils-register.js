@@ -16,6 +16,8 @@ function register({ accounts, statements }, accountId, from, to) {
 			totals[entry.commodity] = (totals[entry.commodity] ?? new Big(0)).plus(entry.amount);
 			if (from && statement.date < from) continue;
 			rows.push({
+				source: statement.source,
+				line: statement.line,
 				date: statement.date,
 				info: statement.info,
 				entry,

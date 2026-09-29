@@ -2,6 +2,10 @@ import Big from './big.mjs';
 
 const DEFAULT_BOOKING_METHOD = 'AVG';
 
+function location(statement) {
+	return statement.source ? `${statement.source}:${statement.line}` : statement.line;
+}
+
 function ensureLotBucket(account, commodity) {
 	account.lots[commodity] ??= [];
 	return account.lots[commodity];
@@ -272,25 +276,26 @@ function buildAccounts(options, statements) {
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
+		const at = location(statement);
 
 		switch (statement.type) {
 		case 'open': {
 			const id = statement.account;
 			if (accountsById[id]?.open) {
-				throw new Error(`${statement.line}: ${id} account already open`);
+				throw new Error(`${at}: ${id} account already open`);
 			}
 
 			const parentId = id.split(':').slice(0, -1).join(':');
 			const parent = accountsById[parentId];
 			if (parentId && !parent?.open) {
-				throw new Error(`${statement.line}: ${id} opening an orphan account`);
+				throw new Error(`${at}: ${id} opening an orphan account`);
 			}
 
 			const account = accountsById[id] ?? createAccount(
 				id, statement.booking_method ?? parent?.booking_method ?? defaultBookingMethod, parent
 			);
 			if (statement.booking_method && statement.booking_method !== account.booking_method) {
-				throw new Error(`${statement.line}: cannot change booking method for ${id}`);
+				throw new Error(`${at}: cannot change booking method for ${id}`);
 			}
 			if (!accountsById[id] && parent) parent.children.push(account);
 			account.open = true;
@@ -300,11 +305,11 @@ function buildAccounts(options, statements) {
 		case 'close': {
 			const account = accountsById[statement.account];
 			if (!account?.open) {
-				throw new Error(`${statement.line}: ${statement.account} closing invalid account`);
+				throw new Error(`${at}: ${statement.account} closing invalid account`);
 			}
 
 			if (account.children.some(child => child.open)) {
-				throw new Error(`${statement.line}: ${statement.account} closing an account with opened sub-accounts`);
+				throw new Error(`${at}: ${statement.account} closing an account with opened sub-accounts`);
 			}
 
 			account.open = false;
@@ -313,7 +318,7 @@ function buildAccounts(options, statements) {
 		case 'balance': {
 			const account = accountsById[statement.account];
 			if (!account?.open) {
-				throw new Error(`${statement.line}: ${statement.account} balancing invalid account`);
+				throw new Error(`${at}: ${statement.account} balancing invalid account`);
 			}
 			break;
 		}
@@ -322,7 +327,7 @@ function buildAccounts(options, statements) {
 				const account = accountsById[entry.account];
 
 				if (!account?.open) {
-					throw new Error(`${statement.line}: account not open: ${entry.account}`);
+					throw new Error(`${at}: account not open: ${entry.account}`);
 				}
 			});
 			break;
@@ -337,6 +342,7 @@ function balance(statements, accountsById) {
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
+		const at = location(statement);
 		if (statement.type === 'record') {
 			const residuals = Object.create(null);
 			const transfers = Object.create(null);
@@ -347,7 +353,7 @@ function balance(statements, accountsById) {
 				const entry = statement.entries[e];
 				if (!entry.commodity) {
 					if (balancingEntry) {
-						throw new Error(`${statement.line}: too many empty entries`);
+						throw new Error(`${at}: too many empty entries`);
 					}
 
 					balancingEntry = entry;
@@ -369,7 +375,7 @@ function balance(statements, accountsById) {
 				));
 			}
 			if (Object.values(transfers).some(lots => lots.length)) {
-				throw new Error(`${statement.line}: unmatched transfer; use matching {} postings or an explicit sale price`);
+				throw new Error(`${at}: unmatched transfer; use matching {} postings or an explicit sale price`);
 			}
 
 			let entries = statement.entries;
@@ -402,7 +408,7 @@ function balance(statements, accountsById) {
 				.map(([commodity, amount]) => `${amount.toString()} ${commodity}`);
 
 			if (remaining.length) {
-				throw new Error(`${statement.line}: doesn't balance to 0 (${remaining.join(', ')})`);
+				throw new Error(`${at}: doesn't balance to 0 (${remaining.join(', ')})`);
 			}
 
 			const record = entries === statement.entries ? statement : { ...statement, entries };
@@ -414,7 +420,7 @@ function balance(statements, accountsById) {
 		if (statement.type === 'balance') {
 			const current = accountBalance(accountsById[statement.account], statement.commodity);
 			if (!current.eq(statement.amount)) {
-				throw new Error(`${statement.line}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
+				throw new Error(`${at}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
 			}
 		}
 		evaluated.push(statement);
@@ -432,39 +438,40 @@ function accountBalance(account, commodity) {
 
 function settleEntry(record, entry, account, transfers) {
 	const { amount, commodity, cost, price } = entry;
+	const at = location(record);
 	if ((cost || price) && amount.eq(0)) {
-		throw new Error(`${record.line}: costed or priced postings require non-zero units`);
+		throw new Error(`${at}: costed or priced postings require non-zero units`);
 	}
 	if ([cost, price].some(value => value?.total_amount?.lt(0))) {
-		throw new Error(`${record.line}: costs and prices must be non-negative`);
+		throw new Error(`${at}: costs and prices must be non-negative`);
 	}
 
 	const weights = Object.create(null);
 	if (cost) {
 		let lots;
 		if (cost.commodity) {
-			if (amount.lt(0)) throw new Error(`${record.line}: use {} for costed reductions`);
+			if (amount.lt(0)) throw new Error(`${at}: use {} for costed reductions`);
 			lots = [{ date: new Date(record.date), amount, commodity,
 				cost_amount: cost.amount, total_cost_amount: cost.total_amount, cost_commodity: cost.commodity }];
 		} else if (amount.lt(0)) {
 			const inventory = account.lots[commodity] ?? [];
-			lots = consumeLots(inventory, commodity, amount.abs(), record.line);
+			lots = consumeLots(inventory, commodity, amount.abs(), at);
 			if (!inventory.length) delete account.lots[commodity];
 			if (!price) (transfers[commodity] ??= []).push(...lots);
 		} else {
-			if (price) throw new Error(`${record.line}: receiving transfers cannot have a price`);
-			lots = consumeLots(transfers[commodity] ?? [], commodity, amount, record.line);
+			if (price) throw new Error(`${at}: receiving transfers cannot have a price`);
+			lots = consumeLots(transfers[commodity] ?? [], commodity, amount, at);
 		}
 
 		for (const lot of lots) {
-			if (amount.gt(0)) account.booking.storeLot(account, lot, record.line);
+			if (amount.gt(0)) account.booking.storeLot(account, lot, at);
 			addAmount(weights, lot.cost_commodity, lot.total_cost_amount.times(amount.lt(0) ? -1 : 1));
 		}
 	} else {
 		const held = availableLotAmount(account.lots[commodity] ?? []);
 		const uncosted = (account.commodities[commodity] ?? new Big(0)).minus(held);
 		if (amount.lt(0) && held.gt(0) && uncosted.lt(amount.abs())) {
-			throw new Error(`${record.line}: use {} to reduce costed holdings in ${account.id}`);
+			throw new Error(`${at}: use {} to reduce costed holdings in ${account.id}`);
 		}
 		addAmount(weights, price?.commodity ?? commodity,
 			price ? price.total_amount.times(amount.lt(0) ? -1 : 1) : amount);
@@ -502,7 +509,7 @@ function validateSaleProceeds(record) {
 		.map(([commodity, amount]) => `${amount.toString()} ${commodity}`);
 
 	if (remaining.length) {
-		throw new Error(`${record.line}: sale proceeds mismatch (${remaining.join(', ')})`);
+		throw new Error(`${location(record)}: sale proceeds mismatch (${remaining.join(', ')})`);
 	}
 }
 

@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parse, evaluate } from '../lentils.js';
+import { evaluate } from '../lentils.js';
 import { format_account_inventory, format_entry } from '../lentils-format.js';
+import { load } from '../lentils-load.js';
 import { register } from '../lentils-register.js';
 
 const web = new URL('./web/', import.meta.url);
@@ -51,9 +52,8 @@ function date_range(url) {
 }
 
 function load_ledger(file, before) {
-	const input = readFileSync(file, 'utf8');
 	try {
-		const parsed = parse(input);
+		const parsed = load(file);
 		const ledger = evaluate(parsed);
 		return before ? evaluate(parsed, { before }) : ledger;
 	} catch (error) {
@@ -117,6 +117,7 @@ function description(info) {
 
 function serialize_record(record) {
 	return {
+		source: record.source,
 		line: record.line,
 		date: record.date.toISOString(),
 		description: description(record.info),
@@ -154,6 +155,8 @@ function api_response(file, url) {
 		return {
 			file: basename(file), account: serialize_account(account), from: range.from, to: range.to,
 			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
+				source: row.source,
+				line: row.line,
 				date: row.date.toISOString(),
 				description: description(row.info),
 				entry: serialize_entry(row.entry),

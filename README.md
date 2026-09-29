@@ -8,6 +8,16 @@ All bundled examples and test fixtures use fictional data. `DEMOFUND` and
 Run `node lentils-cli.js balance tests/test.lentils` to calculate a ledger, or
 `node lentils-cli.js parse tests/test.lentils` to inspect it. Run tests with `npm test`.
 
+Ledgers can be split into files with relative includes (globs are not supported):
+
+```text
+include "accounts.lentils"
+include "records/2026.lentils"
+```
+
+Includes are resolved relative to the file containing them, can be nested, and
+each resolved path is loaded once. Include cycles are rejected.
+
 Use `node lentils-cli.js register ledger.lentils Assets:Cash` to show an account's
 postings and running balances. The register includes descendants, including closed
 accounts, and inferred postings. Each row shows the date/time, description, account,
@@ -95,10 +105,11 @@ acquisition costs; selecting individual lots by cost or date is outside this
 subset. When both a numeric cost and a price are present, cost determines the
 posting's balance weight.
 
-For programmatic use, `parse(input)` performs syntax parsing only. Pass its result
-to `evaluate(parsed)` to validate account lifecycles, infer blank postings, book
-lots, and compute balances without modifying the parsed input. Account references
-remain string IDs in both parsed and evaluated statements.
+For programmatic use, `parse(input)` performs syntax parsing only. `load(path)`
+from `lentils-load.js` expands includes and then parses the result. Pass either
+result to `evaluate(parsed)` to validate account lifecycles, infer blank postings,
+book lots, and compute balances without modifying the parsed input. Account
+references remain string IDs in both parsed and evaluated statements.
 
 **Migration:** investment purchases previously written with `@` or `@@` must use
 `{cost}` or `{{total cost}}`. Existing investment sales need `{}` before the price.

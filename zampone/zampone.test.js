@@ -51,6 +51,7 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		const accountRegister = await registerResponse.json();
 		assert.equal(registerResponse.status, 200);
 		assert.equal(accountRegister.account.id, 'Assets:Investments');
+		assert.equal(accountRegister.rows[0].source, 'test.lentils');
 		assert.deepEqual(accountRegister.rows.map(row => row.description), [
 			'Example FIFO purchase', 'Example FIFO addition', 'Example investment transfer',
 			'Example investment transfer', 'Example average-cost sale', 'Example FIFO sale',
@@ -62,6 +63,7 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		assert.deepEqual(journal.records.map(record => record.description), [
 			'Example average-cost sale', 'Example FIFO sale',
 		]);
+		assert.equal(journal.records[0].source, 'test.lentils');
 		assert.equal(journal.records[0].entries.at(-1).inferred, true);
 	});
 });
