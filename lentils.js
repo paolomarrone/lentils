@@ -101,6 +101,7 @@ const grammar = (() => {
 			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
 			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_commodity>${commodity}))|` +
+			`(price${s}(?<price_base>${commodity})${s}(?<price_amount>${number})${s}(?<price_quote>${commodity}))|` +
 			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
 		`)${endline}|` +
 		`^((?<entry_account>${account})` +
@@ -177,6 +178,14 @@ function parse(input) {
 					commodity: groups.bal_commodity,
 				};
 			}
+			else if (groups.price_base) {
+				statement = {
+					type: 'price',
+					base: groups.price_base,
+					amount: new Big(groups.price_amount.replace(/^\+/, '')),
+					quote: groups.price_quote,
+				};
+			}
 			else if (groups.record_info) {
 				statement = {
 					type: 'record',
@@ -241,8 +250,10 @@ function evaluate(parsed, { before } = {}) {
 	const statements = parsed.statements
 		.filter(statement => !before || statement.date < before);
 	const accountsById = buildAccounts(parsed.options, statements);
+	const balanced = balance(statements, accountsById);
 	const ledger = {
-		statements: balance(statements, accountsById),
+		statements: balanced.statements,
+		weights: balanced.weights,
 		accounts: Object.values(accountsById),
 		options: parsed.options,
 	};
@@ -339,6 +350,7 @@ function buildAccounts(options, statements) {
 
 function balance(statements, accountsById) {
 	const evaluated = [];
+	const weights = new WeakMap();
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
@@ -364,15 +376,15 @@ function balance(statements, accountsById) {
 					receivingEntries.push(entry);
 					continue;
 				}
-				accumulateAmounts(residuals, settleEntry(
-					statement, entry, accountsById[entry.account], transfers
-				));
+				const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
+				weights.set(entry, value);
+				accumulateAmounts(residuals, value);
 			}
 
 			for (const entry of receivingEntries) {
-				accumulateAmounts(residuals, settleEntry(
-					statement, entry, accountsById[entry.account], transfers
-				));
+				const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
+				weights.set(entry, value);
+				accumulateAmounts(residuals, value);
 			}
 			if (Object.values(transfers).some(lots => lots.length)) {
 				throw new Error(`${at}: unmatched transfer; use matching {} postings or an explicit sale price`);
@@ -397,9 +409,9 @@ function balance(statements, accountsById) {
 				];
 
 				for (const entry of inferred) {
-					accumulateAmounts(residuals, settleEntry(
-						statement, entry, accountsById[entry.account], transfers
-					));
+					const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
+					weights.set(entry, value);
+					accumulateAmounts(residuals, value);
 				}
 			}
 
@@ -416,6 +428,9 @@ function balance(statements, accountsById) {
 			evaluated.push(record);
 			continue;
 		}
+		if (statement.type === 'price' && (statement.amount.lte(0) || statement.base === statement.quote)) {
+			throw new Error(`${at}: prices must be positive and convert distinct commodities`);
+		}
 
 		if (statement.type === 'balance') {
 			const current = accountBalance(accountsById[statement.account], statement.commodity);
@@ -426,7 +441,7 @@ function balance(statements, accountsById) {
 		evaluated.push(statement);
 	}
 
-	return evaluated;
+	return { statements: evaluated, weights };
 }
 
 function accountBalance(account, commodity) {
@@ -444,6 +459,9 @@ function settleEntry(record, entry, account, transfers) {
 	}
 	if ([cost, price].some(value => value?.total_amount?.lt(0))) {
 		throw new Error(`${at}: costs and prices must be non-negative`);
+	}
+	if (price?.amount.lte(0)) {
+		throw new Error(`${at}: prices must be positive`);
 	}
 
 	const weights = Object.create(null);

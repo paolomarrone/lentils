@@ -9,6 +9,7 @@ import { evaluate } from '../lentils.js';
 import { format_account_inventory, format_entry } from '../lentils-format.js';
 import { load } from '../lentils-load.js';
 import { register } from '../lentils-register.js';
+import { valuation_register } from '../lentils-value.js';
 
 const web = new URL('./web/', import.meta.url);
 const assets = new Map([
@@ -132,11 +133,51 @@ function records_in_range(ledger, from, to) {
 	);
 }
 
+function ledger_commodities(ledger) {
+	const commodities = new Set();
+	for (const account of ledger.accounts) {
+		Object.keys((account.rolled ?? account).commodities).forEach(value => commodities.add(value));
+	}
+	for (const statement of ledger.statements) {
+		if (statement.type === 'price') {
+			commodities.add(statement.base);
+			commodities.add(statement.quote);
+		}
+	}
+	return [...commodities];
+}
+
+function serialize_valuation_register(report) {
+	return {
+		opening: report.opening.toString(),
+		incoming: report.incoming.toString(),
+		outgoing: report.outgoing.toString(),
+		market: report.market.toString(),
+		closing: report.closing.toString(),
+		missing: report.missing,
+		at_cost: report.at_cost,
+		unavailable: report.unavailable,
+		rows: report.rows.map(row => ({
+			type: row.type,
+			source: row.source,
+			line: row.line,
+			date: row.date.toISOString(),
+			description: description(row.info),
+			flow: row.flow.toString(),
+			before: row.before.toString(),
+			after: row.after.toString(),
+		})),
+	};
+}
+
 function api_response(file, url) {
 	if (url.pathname === '/api/accounts') {
 		const at = url.searchParams.get('at') ?? '';
 		const ledger = load_ledger(file, parse_day(at, true));
-		return { file: basename(file), at, accounts: ledger.accounts.map(serialize_account) };
+		return {
+			file: basename(file), at, commodities: ledger_commodities(ledger),
+			accounts: ledger.accounts.map(serialize_account),
+		};
 	}
 	if (url.pathname === '/api/journal') {
 		const range = date_range(url);
@@ -162,6 +203,22 @@ function api_response(file, url) {
 				entry: serialize_entry(row.entry),
 				balance: row.balance.toString(),
 			})),
+		};
+	}
+	if (url.pathname.startsWith('/api/valuation/')) {
+		const accountId = decodeURIComponent(url.pathname.slice('/api/valuation/'.length));
+		const commodity = url.searchParams.get('commodity');
+		if (!commodity) throw new HttpError(400, 'Missing commodity.');
+		const range = date_range(url);
+		const ledger = load_ledger(file);
+		if (!ledger.accounts.some(account => account.id === accountId)) {
+			throw new HttpError(404, `Unknown account: ${accountId}`);
+		}
+		return {
+			file: basename(file), account: accountId, commodity, from: range.from, to: range.to,
+			...serialize_valuation_register(valuation_register(
+				ledger, accountId, commodity, range.fromDate, range.toDate
+			)),
 		};
 	}
 	throw new HttpError(404, 'Resource not found.');

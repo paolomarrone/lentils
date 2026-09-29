@@ -43,6 +43,14 @@ Costs and transaction prices are separate:
 | `-5 ABC {} @ 30 EUR` | Sell existing lots for 30 EUR per unit |
 | `-5 ABC {}` / `5 ABC {}` | Transfer existing lots between accounts |
 
+Market prices use `date price base amount quote`, for example
+`2026-01-31 price ABC 12.50 EUR`. Valuation uses the latest price available at
+each point in time. Price directives and transaction prices provide market
+observations. Acquisition costs never do: costed holdings without a market price
+are kept at their exact cost basis and reported as such. Missing conversions are
+reported, not silently guessed. Prices must be positive and relate distinct
+commodities in market-price directives.
+
 ```text
 2026-01-01 open Assets
 2026-01-01 open Equity
@@ -77,6 +85,8 @@ Costs and transaction prices are separate:
     Assets:Cash 15 EUR
     Income
 
+2026-01-07 price ABC 15 EUR
+
 2026-01-08 balance Assets 825 EUR
 2026-01-08 balance Assets 80 USD
 2026-01-08 balance Assets 9 ABC
@@ -110,6 +120,11 @@ from `lentils-load.js` expands includes and then parses the result. Pass either
 result to `evaluate(parsed)` to validate account lifecycles, infer blank postings,
 book lots, and compute balances without modifying the parsed input. Account
 references remain string IDs in both parsed and evaluated statements.
+`valuation_register(ledger, account, commodity)` from `lentils-value.js` values an
+account subtree in one reference commodity while keeping external flows separate
+from market-price changes. Direct prices take precedence; otherwise conversions
+may follow a chain of available prices. The result identifies commodities valued
+at cost and those for which no conversion is available.
 
 **Migration:** investment purchases previously written with `@` or `@@` must use
 `{cost}` or `{{total cost}}`. Existing investment sales need `{}` before the price.

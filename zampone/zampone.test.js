@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
 import { create_zampone } from './zampone.js';
+import { location_for, parse_location } from './web/router.js';
 
 const ledger = fileURLToPath(new URL('../tests/test.lentils', import.meta.url));
 
@@ -44,6 +45,7 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		const accounts = await accountsResponse.json();
 		assert.equal(accountsResponse.status, 200);
 		assert.equal(accounts.file, 'test.lentils');
+		assert.ok(accounts.commodities.includes('EUR'));
 		assert.match(accounts.accounts.find(account => account.id === 'Assets:Investments').inventory, /10 DEMOFUND/);
 		assert.doesNotMatch(accounts.accounts.find(account => account.id === 'Assets:Investments').inventory, /DEMOBOND/);
 
@@ -65,6 +67,17 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		]);
 		assert.equal(journal.records[0].source, 'test.lentils');
 		assert.equal(journal.records[0].entries.at(-1).inferred, true);
+
+		const valuationResponse = await fetch(`${base}/api/valuation/Assets?commodity=EUR`);
+		const valuation = await valuationResponse.json();
+		assert.equal(valuationResponse.status, 200);
+		assert.equal(valuation.opening, '0');
+		assert.equal(valuation.incoming, '1000');
+		assert.equal(valuation.outgoing, '11');
+		assert.equal(valuation.market, '60');
+		assert.equal(valuation.closing, '1049');
+		assert.deepEqual(valuation.missing, []);
+		assert.deepEqual(valuation.at_cost, []);
 	});
 });
 
@@ -82,4 +95,14 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 		assert.equal(reversed.status, 400);
 		assert.match((await reversed.json()).error, /start date must not be later/i);
 	});
+});
+
+test('analysis routes retain the gush account and commodity', () => {
+	const route = parse_location({
+		pathname: '/analysis', search: '?account=Assets%3ABank&commodity=EUR&from=2040-01-01',
+	});
+	assert.deepEqual(route, {
+		view: 'analysis', accountId: 'Assets:Bank', commodity: 'EUR', from: '2040-01-01', to: '',
+	});
+	assert.equal(location_for(route), '/analysis?account=Assets%3ABank&commodity=EUR&from=2040-01-01');
 });

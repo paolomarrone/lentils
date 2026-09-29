@@ -16,7 +16,10 @@ function parse_location({ pathname, search }) {
 		return { view: 'journal', from: query.get('from') ?? '', to: query.get('to') ?? '' };
 	}
 	if (parts[0] === 'analysis') {
-		return { view: 'analysis', from: query.get('from') ?? '', to: query.get('to') ?? '' };
+		return {
+			view: 'analysis', accountId: query.get('account') ?? '', commodity: query.get('commodity') ?? '',
+			from: query.get('from') ?? '', to: query.get('to') ?? '',
+		};
 	}
 	return { view: 'accounts', at: query.get('at') ?? '', normalize: pathname !== '/accounts' };
 }
@@ -30,6 +33,8 @@ function location_for(route) {
 		if (route.to) query.set('to', route.to);
 	} else if (route.view === 'journal' || route.view === 'analysis') {
 		path = `/${route.view}`;
+		if (route.view === 'analysis' && route.accountId) query.set('account', route.accountId);
+		if (route.view === 'analysis' && route.commodity) query.set('commodity', route.commodity);
 		if (route.from) query.set('from', route.from);
 		if (route.to) query.set('to', route.to);
 	} else if (route.at) {
