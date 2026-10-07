@@ -30,5 +30,14 @@ it. Accounts include their descendants, and tags match exactly. Matching
 transactions retain all their postings, including inferred amounts. Filters are
 kept in the URL, so views can be bookmarked and browser history works normally.
 
+Click column headings to sort: all columns in account registers, date and
+description in the journal, and account names in the tree. Transactions and
+account branches stay together. Amounts are compared exactly, grouped by
+commodity; running balances remain attached to their original postings.
+Inventories contain multiple holdings and do not have a single sortable amount.
+
+Numeric columns align on the decimal point without rounding. Inventory holdings
+are shown on separate lines so their amounts can be aligned too.
+
 Click a tag to filter by it, or expand a transaction's description to see its
-source file and line. Inferred amounts are shown in red.
+source file and line. Inferred amounts are displayed like explicit amounts.

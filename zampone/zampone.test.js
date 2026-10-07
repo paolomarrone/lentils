@@ -45,6 +45,12 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 		const chart = await fetch(`${base}/gush.js`);
 		assert.match(chart.headers.get('content-type'), /^text\/javascript/);
 		assert.match(await chart.text(), /async function gush_report/);
+		for (const path of ['/table.js', '/big.mjs']) {
+			const module = await fetch(base + path);
+			assert.equal(module.status, 200);
+			assert.match(module.headers.get('content-type'), /^text\/javascript/);
+			assert.match(await module.text(), /export/);
+		}
 	});
 });
 

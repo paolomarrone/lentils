@@ -17,6 +17,8 @@ const assets = new Map([
 	['/api.js', ['api.js', 'text/javascript']],
 	['/router.js', ['router.js', 'text/javascript']],
 	['/components.js', ['components.js', 'text/javascript']],
+	['/table.js', ['table.js', 'text/javascript']],
+	['/big.mjs', ['../../big.mjs', 'text/javascript']],
 	['/accounts.js', ['accounts.js', 'text/javascript']],
 	['/journal.js', ['journal.js', 'text/javascript']],
 	['/gush.js', ['gush.js', 'text/javascript']],

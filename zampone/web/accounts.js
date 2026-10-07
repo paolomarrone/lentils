@@ -2,6 +2,7 @@ import { request } from './api.js';
 import { date_input, date_text, el, empty, route_link } from './components.js';
 import { gush_report } from './gush.js';
 import { router } from './router.js';
+import { compare_amounts, decimal_column, table_head } from './table.js';
 
 const collapsed = new Set();
 
@@ -46,6 +47,8 @@ async function accounts_page(route) {
 	const byId = new Map(payload.accounts.map(account => [account.id, account]));
 	const roots = payload.accounts.filter(account => !account.parent);
 	const nodes = new Map();
+	const inventories = new Map(payload.accounts.map(account => [account.id, account.inventory ? account.inventory.split(' | ') : []]));
+	const inventory = decimal_column([...inventories.values()].flat());
 
 	function account_rows(account, depth) {
 		const href = router.href({ view: 'account', accountId: account.id, to: route.at });
@@ -62,7 +65,8 @@ async function accounts_page(route) {
 		}
 		const row = el('tr', { className: `${account.parent ? '' : 'root'}${account.open ? '' : ' closed'}` }, [
 			el('td', { className: 'account', style: `--depth:${depth}` }, name),
-			el('td', { className: 'inventory' }, account.inventory || '—'),
+			el('td', { className: 'inventory' }, account.inventory
+				? inventories.get(account.id).map(value => el('div', {}, inventory(value))) : '—'),
 		]);
 		nodes.set(account.id, { row, toggle });
 		return [row, ...account.children.flatMap(id => account_rows(byId.get(id), depth + 1))];
@@ -81,11 +85,21 @@ async function accounts_page(route) {
 
 	const rows = roots.flatMap(account => account_rows(account, 0));
 	for (const account of roots) update(account);
+	const body = el('tbody', {}, rows);
+	function ordered(accounts, compare) {
+		return accounts.toSorted(compare).flatMap(account => [
+			nodes.get(account.id).row, ...ordered(account.children.map(id => byId.get(id)), compare),
+		]);
+	}
+	const head = table_head([
+		{ label: 'Account', compare: (a, b) => a.id.localeCompare(b.id, 'en') },
+		{ label: 'Inventory', numeric: true },
+	], compare => body.replaceChildren(...ordered(roots, compare)));
 	return {
 		file: payload.file,
 		controls: filter(route),
 		content: rows.length
-			? el('table', { className: 'accounts' }, el('tbody', {}, rows))
+			? el('div', { className: 'scroll' }, el('table', { className: 'accounts' }, [head, body]))
 			: empty('No accounts.'),
 	};
 }
@@ -104,25 +118,35 @@ async function account_page(route) {
 		}
 	}
 	const showAccount = payload.rows.some(row => row.entry.account !== route.accountId);
-	const headings = ['Date', 'Description', ...(showAccount ? ['Account'] : []), 'Amount', 'Balance'];
-	const head = el('thead', {}, el('tr', {}, headings.map(label =>
-		el('th', { className: label === 'Amount' || label === 'Balance' ? 'numeric' : '' }, label))));
-	const rows = payload.rows.map(row => el('tr', { className: row.entry.inferred ? 'inferred' : '' }, [
+	const amount = decimal_column(payload.rows.map(row => row.entry.display));
+	const balance_text = row => `${row.balance} ${row.entry.commodity}`;
+	const balance = decimal_column(payload.rows.map(balance_text));
+	const rows = new Map(payload.rows.map(row => [row, el('tr', { className: row.entry.inferred ? 'inferred' : '' }, [
 		el('td', { className: 'date' }, date_text(row.date)),
 		el('td', { className: 'description' }, row.description),
 		...(showAccount ? [el('td', { className: 'posting-account' },
 			route_link(row.entry.account, router.href({ ...route, accountId: row.entry.account, commodity })))] : []),
-		el('td', { className: 'amount' }, row.entry.display),
-		el('td', { className: 'balance' }, `${row.balance} ${row.entry.commodity}`),
-	]));
+		el('td', { className: 'amount' }, amount(row.entry.display)),
+		el('td', { className: 'balance' }, balance(balance_text(row))),
+	])]));
+	const body = el('tbody', {}, [...rows.values()]);
+	const head = table_head([
+		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },
+		{ label: 'Description', compare: (a, b) => a.description.localeCompare(b.description, 'en') },
+		...(showAccount ? [{ label: 'Account', compare: (a, b) => a.entry.account.localeCompare(b.entry.account, 'en') }] : []),
+		{ label: 'Amount', numeric: true, compare: (a, b) => compare_amounts(a.entry, b.entry) },
+		{ label: 'Balance', numeric: true, compare: (a, b) => compare_amounts(
+			{ amount: a.balance, commodity: a.entry.commodity }, { amount: b.balance, commodity: b.entry.commodity }
+		) },
+	], compare => body.replaceChildren(...payload.rows.toSorted(compare).map(row => rows.get(row))));
 	return {
 		file: payload.file,
 		context: route.accountId,
 		controls: range_filter(route, payload.commodities, commodity),
 		content: el('div', {}, [
 			...(chart ? [chart.content] : []),
-			rows.length
-				? el('div', { className: 'scroll' }, el('table', { className: 'register' }, [head, el('tbody', {}, rows)]))
+			rows.size
+				? el('div', { className: 'scroll' }, el('table', { className: 'register' }, [head, body]))
 				: empty('No entries.'),
 		]),
 		mount: chart?.mount,

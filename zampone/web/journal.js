@@ -1,6 +1,7 @@
 import { request } from './api.js';
 import { date_input, date_text, el, empty, route_link } from './components.js';
 import { router } from './router.js';
+import { decimal_column, table_head } from './table.js';
 
 function select_filter(name, value, label, values) {
 	const options = value && !values.includes(value) ? [...values, value].sort((a, b) => a.localeCompare(b, 'en')) : values;
@@ -40,7 +41,7 @@ function controls(route, payload) {
 	return form;
 }
 
-function record_rows(record, route) {
+function record_rows(record, route, amount) {
 	const entries = record.entries.length ? record.entries : [{ account: '', display: '' }];
 	return entries.map((entry, index) => {
 		const cells = [];
@@ -60,7 +61,7 @@ function record_rows(record, route) {
 			el('td', { className: 'posting-account' }, entry.account
 				? route_link(entry.account, router.href({ view: 'account', accountId: entry.account }))
 				: ''),
-			el('td', { className: 'amount', ...(entry.inferred ? { title: 'Inferred amount' } : {}) }, entry.display)
+			el('td', { className: 'amount' }, amount(entry.display))
 		);
 		return el('tr', { className: entry.inferred ? 'inferred' : '' }, cells);
 	});
@@ -70,16 +71,18 @@ async function journal_page(route) {
 	const payload = await request('/api/journal', {
 		text: route.text, account: route.accountId, tag: route.tag, from: route.from, to: route.to,
 	});
-	const bodies = payload.records.map(record => el('tbody', {}, record_rows(record, route)));
-	const table = el('table', { className: 'journal' }, [
-		el('thead', {}, el('tr', {}, ['Date', 'Description', 'Account', 'Amount'].map(label =>
-			el('th', { className: label === 'Amount' ? 'numeric' : '' }, label)))),
-		...bodies,
-	]);
+	const amount = decimal_column(payload.records.flatMap(record => record.entries.map(entry => entry.display)));
+	const bodies = new Map(payload.records.map(record => [record, el('tbody', {}, record_rows(record, route, amount))]));
+	const head = table_head([
+		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },
+		{ label: 'Description', compare: (a, b) => a.description.localeCompare(b.description, 'en') },
+		{ label: 'Account' }, { label: 'Amount', numeric: true },
+	], compare => table.append(...payload.records.toSorted(compare).map(record => bodies.get(record))));
+	const table = el('table', { className: 'journal' }, [head, ...bodies.values()]);
 	return {
 		file: payload.file,
 		controls: controls(route, payload),
-		content: bodies.length ? el('div', { className: 'scroll' }, table) : empty('No transactions.'),
+		content: bodies.size ? el('div', { className: 'scroll' }, table) : empty('No transactions.'),
 	};
 }
 
