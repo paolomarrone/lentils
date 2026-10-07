@@ -60,7 +60,7 @@ async function accounts_page(route) {
 			});
 			name.prepend(toggle);
 		}
-		const row = el('tr', { className: account.open ? '' : 'closed' }, [
+		const row = el('tr', { className: `${account.parent ? '' : 'root'}${account.open ? '' : ' closed'}` }, [
 			el('td', { className: 'account', style: `--depth:${depth}` }, name),
 			el('td', { className: 'inventory' }, account.inventory || '—'),
 		]);
@@ -105,7 +105,8 @@ async function account_page(route) {
 	}
 	const showAccount = payload.rows.some(row => row.entry.account !== route.accountId);
 	const headings = ['Date', 'Description', ...(showAccount ? ['Account'] : []), 'Amount', 'Balance'];
-	const head = el('thead', {}, el('tr', {}, headings.map(label => el('th', {}, label))));
+	const head = el('thead', {}, el('tr', {}, headings.map(label =>
+		el('th', { className: label === 'Amount' || label === 'Balance' ? 'numeric' : '' }, label))));
 	const rows = payload.rows.map(row => el('tr', { className: row.entry.inferred ? 'inferred' : '' }, [
 		el('td', { className: 'date' }, date_text(row.date)),
 		el('td', { className: 'description' }, row.description),

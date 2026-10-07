@@ -18,7 +18,7 @@ function empty(message) {
 }
 
 function date_input(name, value, label) {
-	return el('label', {}, [label, el('input', { type: 'date', name, value })]);
+	return el('label', {}, [label, el('input', { type: 'date', name, value, title: label })]);
 }
 
 function date_text(value) {

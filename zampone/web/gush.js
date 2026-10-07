@@ -3,8 +3,8 @@ import { el } from './components.js';
 
 function draw_gush(d3, host, data, commodity, from, to) {
 	host.replaceChildren();
-	const width = Math.max(360, host.clientWidth || 960);
-	const height = 380;
+	const width = host.clientWidth || 960;
+	const height = 280;
 	const margin = { top: 44, right: 64, bottom: 38, left: 64 };
 	const center = (margin.top + height - margin.bottom) / 2;
 	const events = data.events.map(event => ({ ...event, time: new Date(event.date) }));

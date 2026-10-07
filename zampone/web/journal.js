@@ -72,7 +72,8 @@ async function journal_page(route) {
 	});
 	const bodies = payload.records.map(record => el('tbody', {}, record_rows(record, route)));
 	const table = el('table', { className: 'journal' }, [
-		el('thead', {}, el('tr', {}, ['Date', 'Description', 'Account', 'Amount'].map(label => el('th', {}, label)))),
+		el('thead', {}, el('tr', {}, ['Date', 'Description', 'Account', 'Amount'].map(label =>
+			el('th', { className: label === 'Amount' ? 'numeric' : '' }, label)))),
 		...bodies,
 	]);
 	return {
