@@ -13,7 +13,10 @@ function parse_location({ pathname, search }) {
 		return { view: 'account', accountId: parts.slice(1).join('/'), from: query.get('from') ?? '', to: query.get('to') ?? '' };
 	}
 	if (parts[0] === 'journal') {
-		return { view: 'journal', from: query.get('from') ?? '', to: query.get('to') ?? '' };
+		return {
+			view: 'journal', text: query.get('text') ?? '', accountId: query.get('account') ?? '', tag: query.get('tag') ?? '',
+			from: query.get('from') ?? '', to: query.get('to') ?? '',
+		};
 	}
 	if (parts[0] === 'analysis') {
 		return {
@@ -33,7 +36,9 @@ function location_for(route) {
 		if (route.to) query.set('to', route.to);
 	} else if (route.view === 'journal' || route.view === 'analysis') {
 		path = `/${route.view}`;
-		if (route.view === 'analysis' && route.accountId) query.set('account', route.accountId);
+		if (route.view === 'journal' && route.text) query.set('text', route.text);
+		if (route.accountId) query.set('account', route.accountId);
+		if (route.view === 'journal' && route.tag) query.set('tag', route.tag);
 		if (route.view === 'analysis' && route.commodity) query.set('commodity', route.commodity);
 		if (route.from) query.set('from', route.from);
 		if (route.to) query.set('to', route.to);

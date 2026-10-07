@@ -105,6 +105,72 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 	});
 });
 
+test('journal filters compose without hiding counterpart postings or changing filter choices', async () => {
+	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
+	const file = join(directory, 'ledger.lentils');
+	try {
+		writeFileSync(file, `2000-01-01 open Wallet
+2000-01-01 open Wallet:Card
+2000-01-01 open WalletExtra
+2000-01-01 open Outside
+include "records.lentils"
+2000-01-06 close Wallet:Card
+`);
+		writeFileSync(join(directory, 'records.lentils'), `2000-01-02 "Coffee & cake" #food #work
+    Wallet -3.50 EUR
+    Outside
+2000-01-03 23:59:59 "Coffee beans" #foodie
+    Wallet:Card -5 EUR
+    Outside 5 EUR
+2000-01-04 "COFFEE extras" #food
+    WalletExtra -7 EUR
+    Outside 7 EUR
+2000-01-05 "Lunch [.*]" #food #work
+    Wallet:Card -11 EUR
+    Outside 11 EUR
+`);
+		await with_server(async base => {
+			const descriptions = ['Coffee & cake', 'Coffee beans', 'COFFEE extras', 'Lunch [.*]'];
+			for (const [filters, indices] of [
+				[{}, [0, 1, 2, 3]],
+				[{ text: ' cOfFeE ' }, [0, 1, 2]],
+				[{ text: 'Outside' }, []],
+				[{ text: '[.*]' }, [3]],
+				[{ account: 'Wallet' }, [0, 1, 3]],
+				[{ account: 'Wallet:Card' }, [1, 3]],
+				[{ account: 'WalletExtra' }, [2]],
+				[{ text: 'cake', account: 'Outside' }, [0]],
+				[{ account: 'Wall' }, []],
+				[{ account: 'Missing' }, []],
+				[{ tag: 'food' }, [0, 2, 3]],
+				[{ tag: '#food' }, [0, 2, 3]],
+				[{ tag: 'foo' }, []],
+				[{ tag: '#FOOD' }, []],
+				[{ from: '2000-01-03', to: '2000-01-03' }, [1]],
+				[{ text: 'coffee', account: 'Wallet', tag: '#food', from: '2000-01-02', to: '2000-01-05' }, [0]],
+				[{ text: 'coffee', account: 'Wallet', tag: '#food', from: '2000-01-03' }, []],
+			]) {
+				const query = new URLSearchParams(filters);
+				const response = await fetch(`${base}/api/journal?${query}`);
+				assert.equal(response.status, 200, query.toString());
+				const payload = await response.json();
+				assert.deepEqual(payload.records.map(record => record.description), indices.map(index => descriptions[index]), query.toString());
+				assert.deepEqual(payload.accounts, ['Outside', 'Wallet', 'Wallet:Card', 'WalletExtra']);
+				assert.deepEqual(payload.tags, ['#food', '#foodie', '#work']);
+				for (const [position, record] of payload.records.entries()) {
+					assert.equal(record.source, 'records.lentils');
+					assert.equal(record.line, indices[position] * 3 + 1);
+					assert.equal(record.entries.length, 2);
+					assert.equal(record.entries[1].account, 'Outside');
+					assert.equal(record.entries[1].inferred, indices[position] === 0);
+				}
+			}
+		}, file);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test('malformed request targets do not crash the HTTP server', async () => {
 	await with_server(async base => {
 		const status = await new Promise((resolve, reject) => {
@@ -149,4 +215,19 @@ test('analysis routes retain the gush account and commodity', () => {
 		view: 'analysis', accountId: 'Assets:Bank', commodity: 'EUR', from: '2040-01-01', to: '',
 	});
 	assert.equal(location_for(route), '/analysis?account=Assets%3ABank&commodity=EUR&from=2040-01-01');
+});
+
+test('journal routes round-trip all filters, including URL-sensitive text and tags', () => {
+	const route = {
+		view: 'journal', text: 'Coffee & cake + 10%', accountId: 'Wallet:Card', tag: '#food',
+		from: '2000-01-02', to: '2000-01-05',
+	};
+	const url = new URL(location_for(route), 'http://localhost');
+	assert.equal(url.pathname, '/journal');
+	assert.equal(url.hash, '');
+	assert.deepEqual(parse_location(url), route);
+	assert.deepEqual(parse_location(new URL('http://localhost/journal')), {
+		view: 'journal', text: '', accountId: '', tag: '', from: '', to: '',
+	});
+	assert.equal(location_for({ view: 'journal' }), '/journal');
 });

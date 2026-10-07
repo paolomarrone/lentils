@@ -187,9 +187,19 @@ function api_response(file, url) {
 	if (url.pathname === '/api/journal') {
 		const range = date_range(url);
 		const ledger = load_ledger(file);
+		const text = (url.searchParams.get('text') ?? '').trim().toLowerCase();
+		const account = url.searchParams.get('account') ?? '';
+		const tag = (url.searchParams.get('tag') ?? '').replace(/^#/, '');
 		return {
 			file: basename(file), from: range.from, to: range.to,
-			records: records_in_range(ledger, range.fromDate, range.toDate).map(serialize_record),
+			accounts: ledger.accounts.map(account => account.id).sort((a, b) => a.localeCompare(b, 'en')),
+			tags: [...new Set(ledger.statements.flatMap(record => record.tags?.split(/\s+/) ?? []))]
+				.sort((a, b) => a.localeCompare(b, 'en')),
+			records: records_in_range(ledger, range.fromDate, range.toDate).map(serialize_record).filter(record =>
+				(!text || record.description.toLowerCase().includes(text)) &&
+				(!account || record.entries.some(entry => entry.account === account || entry.account.startsWith(`${account}:`))) &&
+				(!tag || record.tags.includes(`#${tag}`))
+			),
 		};
 	}
 	if (url.pathname.startsWith('/api/register/')) {
