@@ -149,6 +149,21 @@ tbody tr:hover { background: #eeebe5; }
 }
 
 .account a { display: block; font-weight: 600; text-decoration: none; }
+.account-name { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.account-name a:only-child { margin-left: 28px; }
+.account-toggle {
+	flex: none;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.account-toggle[aria-expanded="true"] { transform: rotate(90deg); }
+.account-toggle:hover { background: #dfdbd4; }
 .inventory { text-align: right; color: #514d48; }
 .closed { color: #8a857e; }
 
