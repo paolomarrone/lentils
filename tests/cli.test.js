@@ -122,6 +122,19 @@ function runLedger(args, input = '') {
 	return { status, output, errors };
 }
 
+test('CLI prints price and balance decimals without losing statement times', () => {
+	const result = runLedger(['parse', 'ledger.lentils'], `
+		2000-01-01 open Holdings
+		2000-01-02 09:30:15 price TOKEN 0.123456789012345678901 EUR
+		2000-01-02 10:00 balance Holdings 0 EUR
+	`);
+	assert.equal(result.status, 0);
+	assert.deepEqual(result.output.slice(-2), [
+		'2000-01-02 09:30:15 PRICE TOKEN 0.123456789012345678901 EUR',
+		'2000-01-02 10:00:00 BALANCE Holdings EUR 0',
+	]);
+});
+
 test('register includes descendants and exact running balances in chronological posting order', () => {
 	const result = runLedger(['register', 'ledger.lentils', 'Assets:Bank'], `
 		2000-01-01 open Assets

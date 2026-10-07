@@ -13,15 +13,19 @@ function add_basis(basis, commodity, weights) {
 }
 
 function value_weights(weights, quote, prices) {
-	if (!weights) return;
 	let total = new Big(0);
-	for (const [commodity, amount] of Object.entries(weights)) {
+	let missing = !weights;
+	let valued = false;
+	for (const [commodity, amount] of Object.entries(weights ?? {})) {
 		if (amount.eq(0)) continue;
 		const converted = convert(prices, amount, commodity, quote);
-		if (!converted) return;
-		total = total.plus(converted);
+		if (converted === undefined) missing = true;
+		else {
+			total = total.plus(converted);
+			valued = true;
+		}
 	}
-	return total;
+	return { total, missing, valued };
 }
 
 function value(holdings, basis, quote, prices) {
@@ -36,25 +40,22 @@ function value(holdings, basis, quote, prices) {
 			continue;
 		}
 		const cost = value_weights(basis[commodity], quote, prices);
-		if (cost !== undefined) {
-			total = total.plus(cost);
-			at_cost.push(commodity);
-		} else {
-			missing.push(commodity);
-		}
+		total = total.plus(cost.total);
+		if (cost.valued || !cost.missing) at_cost.push(commodity);
+		if (cost.missing) missing.push(commodity);
 	}
 	return { total, missing, at_cost };
 }
 
 function entry_value(entry, weights, quote, prices) {
-	if (entry.commodity === quote) return entry.amount;
+	if (entry.commodity === quote) return { total: entry.amount, missing: false };
 	const valuation = entry.price ?? (entry.cost?.commodity ? entry.cost : undefined);
 	if (valuation) {
 		const total = entry.amount.lt(0) ? valuation.total_amount.times(-1) : valuation.total_amount;
-		return convert(prices, total, valuation.commodity, quote);
+		return value_weights({ [valuation.commodity]: total }, quote, prices);
 	}
-	return convert(prices, entry.amount, entry.commodity, quote)
-		?? value_weights(weights, quote, prices);
+	const market = convert(prices, entry.amount, entry.commodity, quote);
+	return market === undefined ? value_weights(weights, quote, prices) : { total: market, missing: false };
 }
 
 function observe_entry(prices, entry) {
@@ -107,8 +108,8 @@ function valuation_register(ledger, accountId, quote, from, to) {
 					const weights = ledger.weights.get(entry);
 					if (!weights) throw new Error('evaluated ledger is missing posting weights');
 					const converted = entry_value(entry, weights, quote, prices);
-					if (converted) flow = flow.plus(converted);
-					else if (active) unavailable.add(entry.commodity);
+					flow = flow.plus(converted.total);
+					if (converted.missing && active) unavailable.add(entry.commodity);
 					add(holdings, entry.commodity, entry.amount);
 					add_basis(basis, entry.commodity, weights);
 				}

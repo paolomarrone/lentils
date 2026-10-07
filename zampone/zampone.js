@@ -142,6 +142,11 @@ function ledger_commodities(ledger) {
 		if (statement.type === 'price') {
 			commodities.add(statement.base);
 			commodities.add(statement.quote);
+		} else if (statement.type === 'record') {
+			for (const entry of statement.entries) {
+				if (entry.cost?.commodity) commodities.add(entry.cost.commodity);
+				if (entry.price) commodities.add(entry.price.commodity);
+			}
 		}
 	}
 	return [...commodities];
@@ -240,8 +245,9 @@ function send_json(response, status, value) {
 function create_zampone(file) {
 	const ledgerFile = resolve(file);
 	return http.createServer((request, response) => {
-		const url = new URL(request.url, 'http://localhost');
+		let url;
 		try {
+			url = new URL(request.url, 'http://localhost');
 			if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
 			if (url.pathname.startsWith('/api/')) {
 				send_json(response, 200, api_response(ledgerFile, url));
@@ -254,8 +260,8 @@ function create_zampone(file) {
 			}
 			send(response, 200, 'text/html', readFileSync(new URL('index.html', web), 'utf8'));
 		} catch (error) {
-			const status = error.status ?? 500;
-			if (url.pathname.startsWith('/api/')) {
+			const status = error.status ?? (error instanceof URIError || error.code === 'ERR_INVALID_URL' ? 400 : 500);
+			if (url?.pathname.startsWith('/api/')) {
 				send_json(response, status, { error: error.message });
 			} else {
 				send(response, status, 'text/plain', error.message);

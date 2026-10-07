@@ -30,26 +30,22 @@ function controls(route, accounts, commodities, accountId, commodity) {
 	return form;
 }
 
-function draw_gush(d3, host, data, commodity) {
+function draw_gush(d3, host, data, commodity, from, to) {
 	host.replaceChildren();
 	const width = Math.max(360, host.clientWidth || 960);
 	const height = 380;
 	const margin = { top: 44, right: 18, bottom: 38, left: 18 };
 	const center = (margin.top + height - margin.bottom) / 2;
 	const events = data.events.map(event => ({ ...event, time: new Date(event.date) }));
-	const dates = events.map(event => event.time);
-	let [start, end] = d3.extent(dates);
-	if (+start === +end) {
-		start = new Date(+start - 86400000);
-		end = new Date(+end + 86400000);
-	}
+	const dates = d3.extent(events, event => event.time);
+	const start = from ? new Date(from) : d3.utcDay.floor(dates[0]);
+	const end = d3.utcDay.offset(to ? new Date(to) : d3.utcDay.floor(dates[1]), 1);
 	const x = d3.scaleUtc().domain([start, end]).range([margin.left, width - margin.right]);
 	const maximum = d3.max([
 		Math.abs(data.initial), Math.abs(data.final),
 		...events.flatMap(event => [Math.abs(event.before), Math.abs(event.after)]),
 	]) || 1;
 	const thickness = d3.scaleLinear().domain([0, maximum]).range([0, 80]);
-	const half = balance => thickness(Math.abs(balance));
 	const points = [
 		{ date: start, balance: data.initial },
 		...events.flatMap(event => [
@@ -58,7 +54,7 @@ function draw_gush(d3, host, data, commodity) {
 		]),
 		{ date: end, balance: data.final },
 	];
-	const flowEvents = events.filter(event => Math.abs(event.amount) >= 1e-10);
+	const flowEvents = events.filter(event => event.amount !== 0);
 
 	function interval_for(domain) {
 		const days = (domain[1] - domain[0]) / 86400000;
@@ -88,8 +84,13 @@ function draw_gush(d3, host, data, commodity) {
 	const plot = svg.append('g').attr('clip-path', 'url(#gush-clip)');
 	const axis = svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${height - margin.bottom})`);
 	const area = d3.area().curve(d3.curveStepAfter)
-		.y0(value => center + half(value.balance)).y1(value => center - half(value.balance));
+		.y0(value => center + thickness(Math.max(0, value.balance)))
+		.y1(value => center - thickness(Math.max(0, value.balance)));
+	const negativeArea = d3.area().curve(d3.curveStepAfter)
+		.y0(value => center + thickness(Math.max(0, -value.balance)))
+		.y1(value => center - thickness(Math.max(0, -value.balance)));
 	const body = plot.append('path').datum(points).attr('class', 'gush-body');
+	const negativeBody = plot.append('path').datum(points).attr('class', 'gush-body negative');
 	plot.append('line').attr('class', 'gush-center').attr('x1', margin.left).attr('x2', width - margin.right)
 		.attr('y1', center).attr('y2', center);
 	const flowLayer = plot.append('g');
@@ -113,6 +114,7 @@ function draw_gush(d3, host, data, commodity) {
 		const scaled = transform.rescaleX(x);
 		axis.call(d3.axisBottom(scaled).ticks(Math.max(2, Math.floor(width / 110))).tickSizeOuter(0));
 		body.attr('d', area.x(value => scaled(value.date)));
+		negativeBody.attr('d', negativeArea.x(value => scaled(value.date)));
 
 		const domain = scaled.domain();
 		const interval = interval_for(domain);
@@ -127,9 +129,10 @@ function draw_gush(d3, host, data, commodity) {
 		});
 		flows.each(function(bucket) {
 			const next = interval.offset(bucket.date, 1);
-			const middle = new Date((+bucket.date + +next) / 2);
-			const horizontal = scaled(middle);
-			const barWidth = Math.min(18, Math.max(2, scaled(next) - scaled(bucket.date) - 2));
+			const left = Math.max(margin.left, scaled(bucket.date));
+			const right = Math.min(width - margin.right, scaled(next));
+			const horizontal = (left + right) / 2;
+			const barWidth = Math.min(18, Math.max(1, right - left - 2));
 			const incoming = flowHeight(bucket.incoming);
 			const outgoing = flowHeight(bucket.outgoing);
 			const group = d3.select(this);
@@ -197,7 +200,7 @@ async function analysis_page(route) {
 			fact(payload.records.length, 'transactions'), fact(postings, 'postings'), fact(days, 'active days'),
 		]),
 	]);
-	const mounts = [];
+	let draw = () => {};
 	if (account && commodity) {
 		const section = el('section', { className: 'chart-section' }, [
 			el('h2', {}, `Gush · ${account.id}`),
@@ -218,9 +221,12 @@ async function analysis_page(route) {
 				`Price unavailable for part of the range: ${valuation.unavailable.join(', ')}`));
 		}
 		if (gush.events.length) {
+			if (gush.initial < 0 || gush.events.some(event => event.before < 0 || event.after < 0)) {
+				section.append(el('p', { className: 'chart-note' }, 'Negative balances are shown in red.'));
+			}
 			const chart = el('div', { className: 'chart gush' });
 			section.append(chart);
-			mounts.push(() => draw_gush(d3, chart, gush, commodity));
+			draw = () => draw_gush(d3, chart, gush, commodity, route.from, route.to);
 		} else {
 			section.append(el('p', { className: 'empty' }, 'No changes.'));
 		}
@@ -231,10 +237,8 @@ async function analysis_page(route) {
 		controls: controls(route, account_payload.accounts, commodities, account?.id, commodity),
 		content,
 		mount() {
-			const draw = () => mounts.forEach(mount => mount());
 			const observer = new ResizeObserver(draw);
 			observer.observe(content);
-			draw();
 			return () => observer.disconnect();
 		},
 	};

@@ -1,7 +1,6 @@
 import { account_page, accounts_page } from './accounts.js';
 import { analysis_page } from './analysis.js';
 import { journal_page } from './journal.js';
-import { el } from './components.js';
 import { router } from './router.js';
 
 const els = {
@@ -27,14 +26,21 @@ function show_error(error) {
 	console.error(error);
 	els.alert.textContent = error.message || 'Unexpected error.';
 	els.alert.hidden = false;
-	els.content.replaceChildren(el('p', { className: 'error' }, els.alert.textContent));
+	els.content.replaceChildren();
 }
 
 async function apply_route(route) {
+	if (route.normalize) {
+		router.navigate(route, { replace: true });
+		return;
+	}
 	const current = ++renderId;
 	cleanup();
 	cleanup = () => {};
 	els.alert.hidden = true;
+	els.context.textContent = route.view === 'account' ? route.accountId : '';
+	els.nav.forEach(link => link.classList.toggle('active', link.dataset.view === (route.view === 'account' ? 'accounts' : route.view)));
+	document.title = route.view === 'account' ? `${route.accountId} · zampone` : 'zampone';
 	els.content.setAttribute('aria-busy', 'true');
 	try {
 		const page = await pages[route.view](route);
@@ -43,10 +49,7 @@ async function apply_route(route) {
 		els.context.textContent = page.context ?? '';
 		els.controls.replaceChildren(page.controls ?? '');
 		els.content.replaceChildren(page.content);
-		els.nav.forEach(link => link.classList.toggle('active', link.dataset.view === (route.view === 'account' ? 'accounts' : route.view)));
-		document.title = route.view === 'account' ? `${route.accountId} · zampone` : 'zampone';
 		cleanup = page.mount?.() ?? (() => {});
-		if (route.normalize) router.navigate(route, { replace: true });
 	} catch (error) {
 		if (current === renderId) show_error(error);
 	} finally {

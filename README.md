@@ -50,6 +50,8 @@ observations. Acquisition costs never do: costed holdings without a market price
 are kept at their exact cost basis and reported as such. Missing conversions are
 reported, not silently guessed. Prices must be positive and relate distinct
 commodities in market-price directives.
+When only part of a holding can be valued, the known portion remains in the
+total and the commodity is flagged as partially unpriced.
 
 ```text
 2026-01-01 open Assets

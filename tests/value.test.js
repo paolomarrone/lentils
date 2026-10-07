@@ -152,3 +152,60 @@ test('the last observation wins at equal timestamps', () => {
 test('valuation requires evaluated posting weights', () => {
 	assert.throws(() => valuation_register(parse(source), 'Holdings', 'EUR'), /evaluated ledger/);
 });
+
+test('missing prices preserve the known portion of mixed holdings', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open Holdings
+		2000-01-01 open Outside
+		2000-01-02 "costed"
+			Holdings 2 FUND {10 EUR}
+			Outside -20 EUR
+		2000-01-03 "uncosted"
+			Holdings 1 FUND
+			Outside -1 FUND
+	`));
+	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	assert.equal(report.closing.toString(), '20');
+	assert.equal(report.market.toString(), '0');
+	assert.deepEqual(report.at_cost, ['FUND']);
+	assert.deepEqual(report.missing, ['FUND']);
+	assert.deepEqual(report.unavailable, ['FUND']);
+});
+
+test('transfers retain known cost flows when some cost currencies cannot be converted', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open Holdings FIFO
+		2000-01-01 open Outside FIFO
+		2000-01-01 open Funding
+		2000-01-02 "euro lot"
+			Holdings 1 FUND {10 EUR}
+			Funding -10 EUR
+		2000-01-03 "dollar lot"
+			Holdings 1 FUND {20 USD}
+			Funding -20 USD
+		2000-01-04 "transfer"
+			Holdings -2 FUND {}
+			Outside 2 FUND {}
+	`));
+	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	assert.equal(report.incoming.toString(), '10');
+	assert.equal(report.outgoing.toString(), '10');
+	assert.equal(report.market.toString(), '0');
+	assert.equal(report.closing.toString(), '0');
+	assert.deepEqual(report.missing, []);
+	assert.deepEqual(report.unavailable, ['FUND']);
+});
+
+test('positive total prices are valid even when their derived unit price rounds to zero', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open Holdings
+		2000-01-01 open Outside
+		2000-01-02 "small unit price"
+			Holdings 1000000000000000000000 TOKEN @@ 1 EUR
+			Outside -1 EUR
+	`));
+	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	assert.equal(report.incoming.toString(), '1');
+	assert.equal(report.closing.toString(), '1');
+	assert.equal(report.market.toString(), '0');
+});

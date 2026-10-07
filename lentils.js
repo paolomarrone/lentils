@@ -460,7 +460,7 @@ function settleEntry(record, entry, account, transfers) {
 	if ([cost, price].some(value => value?.total_amount?.lt(0))) {
 		throw new Error(`${at}: costs and prices must be non-negative`);
 	}
-	if (price?.amount.lte(0)) {
+	if (price?.total_amount.lte(0)) {
 		throw new Error(`${at}: prices must be positive`);
 	}
 

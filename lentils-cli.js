@@ -110,7 +110,8 @@ function print_statements(options, statements, log = console.log) {
 	}
 	for (let s = 0; s < statements.length; s++) {
 		const st = statements[s];
-		const date = st.date.toISOString().slice(0, 10);
+		const iso = st.date.toISOString();
+		const date = iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso.slice(0, 19).replace('T', ' ');
 
 		if (st.type == 'open') {
 			const booking_method = st.booking_method ? ` ${st.booking_method}` : '';
@@ -118,9 +119,9 @@ function print_statements(options, statements, log = console.log) {
 		} else if (st.type == 'close') {
 			log(date, st.type.toUpperCase(), st.account);
 		} else if (st.type == 'balance') {
-			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount);
+			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount.toString());
 		} else if (st.type == 'price') {
-			log(date, st.type.toUpperCase(), st.base, st.amount, st.quote);
+			log(date, st.type.toUpperCase(), st.base, st.amount.toString(), st.quote);
 		} else if (st.type == "record") {
 			if (st.tags) {
 				log(date, st.info, st.tags);

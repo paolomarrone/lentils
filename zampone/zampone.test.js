@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { create_zampone } from './zampone.js';
@@ -8,8 +12,8 @@ import { location_for, parse_location } from './web/router.js';
 
 const ledger = fileURLToPath(new URL('../tests/test.lentils', import.meta.url));
 
-async function with_server(run) {
-	const server = create_zampone(ledger);
+async function with_server(run, file = ledger) {
+	const server = create_zampone(file);
 	server.listen(0, '127.0.0.1');
 	await once(server, 'listening');
 	try {
@@ -94,7 +98,47 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 		const reversed = await fetch(`${base}/api/journal?from=2040-01-02&to=2040-01-01`);
 		assert.equal(reversed.status, 400);
 		assert.match((await reversed.json()).error, /start date must not be later/i);
+
+		const malformed = await fetch(`${base}/api/register/%FF`);
+		assert.equal(malformed.status, 400);
+		assert.match((await malformed.json()).error, /URI malformed/);
 	});
+});
+
+test('malformed request targets do not crash the HTTP server', async () => {
+	await with_server(async base => {
+		const status = await new Promise((resolve, reject) => {
+			get({ hostname: '127.0.0.1', port: new URL(base).port, path: 'http://[' }, response => {
+				response.resume();
+				response.on('end', () => resolve(response.statusCode));
+			}).on('error', reject);
+		});
+		assert.equal(status, 400);
+		assert.equal((await fetch(`${base}/api/accounts`)).status, 200);
+	});
+});
+
+test('reference commodities include currencies used only by cost and price annotations', async () => {
+	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
+	const file = join(directory, 'ledger.lentils');
+	try {
+		writeFileSync(file, `
+			2000-01-01 open Holdings
+			2000-01-01 open Outside
+			2000-01-02 "purchase"
+				Holdings 1 FUND {10 EUR}
+				Outside -10 USD @ 1 EUR
+		`);
+		await with_server(async base => {
+			const payload = await (await fetch(`${base}/api/accounts`)).json();
+			assert.ok(payload.commodities.includes('EUR'));
+			const report = await (await fetch(`${base}/api/valuation/Holdings?commodity=EUR`)).json();
+			assert.equal(report.closing, '10');
+			assert.deepEqual(report.at_cost, ['FUND']);
+		}, file);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 });
 
 test('analysis routes retain the gush account and commodity', () => {
