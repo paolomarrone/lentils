@@ -8,17 +8,18 @@ function option(value, selected) {
 
 function controls(route, accounts, commodities, accountId, commodity) {
 	const account = el('select', { name: 'account', 'aria-label': 'Account', title: 'Account' },
-		accounts.map(value => option(value.id, value.id === accountId)));
+		[...accounts].sort((left, right) => left.id.localeCompare(right.id, 'en'))
+			.map(value => option(value.id, value.id === accountId)));
 	const currency = el('select', { name: 'commodity', 'aria-label': 'Reference commodity', title: 'Reference commodity' },
 		commodities.map(value => option(value, value === commodity)));
 
 	const form = el('form', { className: 'filters' }, [
 		account, currency, date_input('from', route.from, 'from'), date_input('to', route.to, 'to'),
-		el('button', {}, 'show'),
 	]);
 	if (route.from || route.to) {
 		form.append(route_link('×', router.href({ view: 'analysis', accountId, commodity }), 'clear'));
 	}
+	form.addEventListener('change', () => form.requestSubmit());
 	form.addEventListener('submit', event => {
 		event.preventDefault();
 		const data = new FormData(form);

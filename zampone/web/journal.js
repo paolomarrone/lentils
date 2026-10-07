@@ -4,9 +4,10 @@ import { router } from './router.js';
 
 function controls(route) {
 	const form = el('form', { className: 'filters' }, [
-		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'), el('button', {}, 'show'),
+		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'),
 	]);
 	if (route.from || route.to) form.append(route_link('×', router.href({ view: 'journal' }), 'clear'));
+	form.addEventListener('change', () => form.requestSubmit());
 	form.addEventListener('submit', event => {
 		event.preventDefault();
 		const data = new FormData(form);

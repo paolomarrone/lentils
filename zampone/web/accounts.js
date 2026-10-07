@@ -3,8 +3,9 @@ import { date_input, date_text, el, empty, route_link } from './components.js';
 import { router } from './router.js';
 
 function filter(route) {
-	const form = el('form', { className: 'filters' }, [date_input('at', route.at, 'as of'), el('button', {}, 'show')]);
+	const form = el('form', { className: 'filters' }, date_input('at', route.at, 'as of'));
 	if (route.at) form.append(route_link('×', router.href({ view: 'accounts' }), 'clear'));
+	form.addEventListener('change', () => form.requestSubmit());
 	form.addEventListener('submit', event => {
 		event.preventDefault();
 		router.navigate({ view: 'accounts', at: new FormData(form).get('at') });
@@ -14,11 +15,12 @@ function filter(route) {
 
 function range_filter(route) {
 	const form = el('form', { className: 'filters' }, [
-		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'), el('button', {}, 'show'),
+		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'),
 	]);
 	if (route.from || route.to) {
 		form.append(route_link('×', router.href({ view: 'account', accountId: route.accountId }), 'clear'));
 	}
+	form.addEventListener('change', () => form.requestSubmit());
 	form.addEventListener('submit', event => {
 		event.preventDefault();
 		const data = new FormData(form);
