@@ -10,7 +10,10 @@ function parse_location({ pathname, search }) {
 	const parts = pathname.split('/').filter(Boolean).map(decode);
 	const query = new URLSearchParams(search);
 	if (parts[0] === 'accounts' && parts[1]) {
-		return { view: 'account', accountId: parts.slice(1).join('/'), from: query.get('from') ?? '', to: query.get('to') ?? '' };
+		return {
+			view: 'account', accountId: parts.slice(1).join('/'), commodity: query.get('commodity') ?? '',
+			from: query.get('from') ?? '', to: query.get('to') ?? '',
+		};
 	}
 	if (parts[0] === 'journal') {
 		return {
@@ -19,9 +22,10 @@ function parse_location({ pathname, search }) {
 		};
 	}
 	if (parts[0] === 'analysis') {
+		if (!query.get('account')) return { view: 'accounts', at: query.get('to') ?? '', normalize: true };
 		return {
-			view: 'analysis', accountId: query.get('account') ?? '', commodity: query.get('commodity') ?? '',
-			from: query.get('from') ?? '', to: query.get('to') ?? '',
+			view: 'account', accountId: query.get('account'), commodity: query.get('commodity') ?? '',
+			from: query.get('from') ?? '', to: query.get('to') ?? '', normalize: true,
 		};
 	}
 	return { view: 'accounts', at: query.get('at') ?? '', normalize: pathname !== '/accounts' };
@@ -32,14 +36,14 @@ function location_for(route) {
 	let path = '/accounts';
 	if (route.view === 'account') {
 		path = `/accounts/${encodeURIComponent(route.accountId)}`;
+		if (route.commodity) query.set('commodity', route.commodity);
 		if (route.from) query.set('from', route.from);
 		if (route.to) query.set('to', route.to);
-	} else if (route.view === 'journal' || route.view === 'analysis') {
-		path = `/${route.view}`;
-		if (route.view === 'journal' && route.text) query.set('text', route.text);
+	} else if (route.view === 'journal') {
+		path = '/journal';
+		if (route.text) query.set('text', route.text);
 		if (route.accountId) query.set('account', route.accountId);
-		if (route.view === 'journal' && route.tag) query.set('tag', route.tag);
-		if (route.view === 'analysis' && route.commodity) query.set('commodity', route.commodity);
+		if (route.tag) query.set('tag', route.tag);
 		if (route.from) query.set('from', route.from);
 		if (route.to) query.set('to', route.to);
 	} else if (route.at) {

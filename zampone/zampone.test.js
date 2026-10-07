@@ -33,13 +33,18 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 			assert.equal(response.status, 200);
 			assert.match(response.headers.get('content-type'), /^text\/html/);
 			assert.match(html, /<script type="module" src="\/app\.js"><\/script>/);
-			assert.match(html, /data-view="analysis"/);
+			assert.match(html, /data-view="accounts"/);
+			assert.match(html, /data-view="journal"/);
+			assert.doesNotMatch(html, /data-view="analysis"/);
 		}
 
 		const module = await fetch(`${base}/accounts.js`);
 		assert.equal(module.status, 200);
 		assert.match(module.headers.get('content-type'), /^text\/javascript/);
 		assert.match(await module.text(), /async function accounts_page/);
+		const chart = await fetch(`${base}/gush.js`);
+		assert.match(chart.headers.get('content-type'), /^text\/javascript/);
+		assert.match(await chart.text(), /async function gush_report/);
 	});
 });
 
@@ -57,6 +62,7 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		const accountRegister = await registerResponse.json();
 		assert.equal(registerResponse.status, 200);
 		assert.equal(accountRegister.account.id, 'Assets:Investments');
+		assert.deepEqual(accountRegister.commodities, (await (await fetch(`${base}/api/accounts`)).json()).commodities);
 		assert.equal(accountRegister.rows[0].source, 'test.lentils');
 		assert.deepEqual(accountRegister.rows.map(row => row.description), [
 			'Example FIFO purchase', 'Example FIFO addition', 'Example investment transfer',
@@ -198,6 +204,8 @@ test('reference commodities include currencies used only by cost and price annot
 		await with_server(async base => {
 			const payload = await (await fetch(`${base}/api/accounts`)).json();
 			assert.ok(payload.commodities.includes('EUR'));
+			const register = await (await fetch(`${base}/api/register/Holdings`)).json();
+			assert.ok(register.commodities.includes('EUR'));
 			const report = await (await fetch(`${base}/api/valuation/Holdings?commodity=EUR`)).json();
 			assert.equal(report.closing, '10');
 			assert.deepEqual(report.at_cost, ['FUND']);
@@ -207,14 +215,29 @@ test('reference commodities include currencies used only by cost and price annot
 	}
 });
 
-test('analysis routes retain the gush account and commodity', () => {
+test('account routes round-trip the shared date range and reference commodity', () => {
 	const route = parse_location({
-		pathname: '/analysis', search: '?account=Assets%3ABank&commodity=EUR&from=2040-01-01',
+		pathname: '/accounts/Assets%3ABank', search: '?commodity=EUR&from=2040-01-01&to=2040-01-14',
 	});
 	assert.deepEqual(route, {
-		view: 'analysis', accountId: 'Assets:Bank', commodity: 'EUR', from: '2040-01-01', to: '',
+		view: 'account', accountId: 'Assets:Bank', commodity: 'EUR', from: '2040-01-01', to: '2040-01-14',
 	});
-	assert.equal(location_for(route), '/analysis?account=Assets%3ABank&commodity=EUR&from=2040-01-01');
+	assert.equal(location_for(route), '/accounts/Assets%3ABank?commodity=EUR&from=2040-01-01&to=2040-01-14');
+	assert.deepEqual(parse_location(new URL(location_for(route), 'http://localhost')), route);
+	assert.deepEqual(parse_location(new URL('http://localhost/accounts/Wallet')), {
+		view: 'account', accountId: 'Wallet', commodity: '', from: '', to: '',
+	});
+});
+
+test('legacy analysis links redirect to Accounts while preserving their filters', () => {
+	const route = parse_location(new URL('http://localhost/analysis?account=Wallet%3ACard&commodity=USD&from=2000-01-01&to=2000-02-01'));
+	assert.deepEqual(route, {
+		view: 'account', accountId: 'Wallet:Card', commodity: 'USD', from: '2000-01-01', to: '2000-02-01', normalize: true,
+	});
+	assert.equal(location_for(route), '/accounts/Wallet%3ACard?commodity=USD&from=2000-01-01&to=2000-02-01');
+	const index = parse_location(new URL('http://localhost/analysis?to=2000-02-01'));
+	assert.deepEqual(index, { view: 'accounts', at: '2000-02-01', normalize: true });
+	assert.equal(location_for(index), '/accounts?at=2000-02-01');
 });
 
 test('journal routes round-trip all filters, including URL-sensitive text and tags', () => {

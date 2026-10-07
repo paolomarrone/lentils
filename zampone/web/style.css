@@ -107,6 +107,7 @@ input { padding: 4px 6px; }
 
 main { width: 100%; }
 main[aria-busy="true"] { opacity: .55; }
+.scroll { overflow-x: auto; }
 
 .alert, .empty {
 	margin: 0;
@@ -195,24 +196,12 @@ tbody tr:hover { background: #eeebe5; }
 	color: #8f2f23;
 }
 
-.analysis { padding-bottom: 20px; }
-
-.facts {
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	border-bottom: 1px solid #d9d5ce;
-}
-
-.facts div { padding: 14px; border-right: 1px solid #d9d5ce; }
-.facts div:last-child { border-right: 0; }
-.facts strong { display: block; font-size: 22px; line-height: 1.15; }
-.facts span { color: #77716a; }
-
 .chart-section { padding: 14px; }
-.chart-section h2 { margin: 0 0 8px; font-size: 14px; }
 .chart { width: 100%; min-height: 320px; }
 .chart svg { display: block; width: 100%; height: auto; }
 .chart .axis { color: #77716a; }
+.chart .axis-label { fill: #514d48; font-size: 11px; font-weight: 600; }
+.chart .axis-unit { fill: #77716a; font-size: 10px; }
 
 .gush-facts {
 	display: grid;
@@ -265,12 +254,9 @@ tbody tr:hover { background: #eeebe5; }
 	.filters input[type="date"] { max-width: 128px; font-size: 14px; }
 	.filters input[type="search"] { width: 100%; }
 	.filters select { max-width: 145px; }
-	.scroll { overflow-x: auto; }
 	.register, .journal { min-width: 760px; }
 	.account { width: 38%; padding-left: calc(10px + var(--depth) * 16px); }
 	th, td { padding-right: 10px; padding-left: 10px; }
-	.facts div { padding: 11px; }
-	.facts strong { font-size: 19px; }
 	.chart-section { padding: 10px; }
 	.gush-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.gush-facts div { border-bottom: 1px solid #dfdbd4; }

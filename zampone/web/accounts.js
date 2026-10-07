@@ -1,5 +1,6 @@
 import { request } from './api.js';
 import { date_input, date_text, el, empty, route_link } from './components.js';
+import { gush_report } from './gush.js';
 import { router } from './router.js';
 
 const collapsed = new Set();
@@ -15,18 +16,27 @@ function filter(route) {
 	return form;
 }
 
-function range_filter(route) {
+function range_filter(route, commodities, commodity) {
 	const form = el('form', { className: 'filters' }, [
 		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'),
 	]);
+	if (commodities.length) {
+		const currency = el('select', { name: 'commodity', 'aria-label': 'Reference commodity', title: 'Reference commodity' },
+			commodities.map(value => el('option', { value }, value)));
+		currency.value = commodity;
+		form.prepend(currency);
+	}
 	if (route.from || route.to) {
-		form.append(route_link('×', router.href({ view: 'account', accountId: route.accountId }), 'clear'));
+		form.append(route_link('×', router.href({ view: 'account', accountId: route.accountId, commodity }), 'clear'));
 	}
 	form.addEventListener('change', () => form.requestSubmit());
 	form.addEventListener('submit', event => {
 		event.preventDefault();
 		const data = new FormData(form);
-		router.navigate({ view: 'account', accountId: route.accountId, from: data.get('from'), to: data.get('to') });
+		router.navigate({
+			view: 'account', accountId: route.accountId, commodity: data.get('commodity'),
+			from: data.get('from'), to: data.get('to'),
+		});
 	});
 	return form;
 }
@@ -84,6 +94,15 @@ async function account_page(route) {
 	const payload = await request(`/api/register/${encodeURIComponent(route.accountId)}`, {
 		from: route.from, to: route.to,
 	});
+	const commodity = payload.commodities.includes(route.commodity) ? route.commodity : payload.commodities[0];
+	let chart;
+	if (commodity) {
+		try {
+			chart = await gush_report(route.accountId, commodity, route.from, route.to);
+		} catch (error) {
+			chart = { content: el('p', { className: 'alert', role: 'alert' }, `Chart unavailable: ${error.message}`) };
+		}
+	}
 	const showAccount = payload.rows.some(row => row.entry.account !== route.accountId);
 	const headings = ['Date', 'Description', ...(showAccount ? ['Account'] : []), 'Amount', 'Balance'];
 	const head = el('thead', {}, el('tr', {}, headings.map(label => el('th', {}, label))));
@@ -91,17 +110,21 @@ async function account_page(route) {
 		el('td', { className: 'date' }, date_text(row.date)),
 		el('td', { className: 'description' }, row.description),
 		...(showAccount ? [el('td', { className: 'posting-account' },
-			route_link(row.entry.account, router.href({ view: 'account', accountId: row.entry.account })))] : []),
+			route_link(row.entry.account, router.href({ ...route, accountId: row.entry.account, commodity })))] : []),
 		el('td', { className: 'amount' }, row.entry.display),
 		el('td', { className: 'balance' }, `${row.balance} ${row.entry.commodity}`),
 	]));
 	return {
 		file: payload.file,
 		context: route.accountId,
-		controls: range_filter(route),
-		content: rows.length
-			? el('div', { className: 'scroll' }, el('table', { className: 'register' }, [head, el('tbody', {}, rows)]))
-			: empty('No entries.'),
+		controls: range_filter(route, payload.commodities, commodity),
+		content: el('div', {}, [
+			...(chart ? [chart.content] : []),
+			rows.length
+				? el('div', { className: 'scroll' }, el('table', { className: 'register' }, [head, el('tbody', {}, rows)]))
+				: empty('No entries.'),
+		]),
+		mount: chart?.mount,
 	};
 }
 

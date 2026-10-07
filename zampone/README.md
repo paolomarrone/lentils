@@ -11,9 +11,18 @@ Open <http://127.0.0.1:3000>. An optional second argument selects the port.
 The frontend is plain JavaScript split into routing, API, DOM primitives, and
 feature modules. Charts use D3.js exclusively.
 
-In Accounts, use the arrows to collapse or expand branches; account names still
-open their registers. Totals always include descendants. Collapsed branches are
+In Accounts, use the arrows to collapse or expand branches; account names open
+their details. Totals always include descendants. Collapsed branches are
 remembered while navigating or changing the date, until the page is reloaded.
+
+Each account shows its valuation chart above its register, including descendants.
+They share one date range; the reference commodity applies to the chart, while
+the register keeps amounts and running balances in their original commodities.
+The chart separates flows from market changes and flags missing prices and
+holdings valued at cost. Old Analysis links redirect to the corresponding account.
+The left axis measures absolute balance on a linear scale; negative balances use
+a red band. The right axis measures incoming (+) and outgoing (−) flows on a
+square-root scale, with daily, weekly, or monthly totals depending on zoom.
 
 The journal combines date, description, account, and tag filters. Description
 search is literal and case-insensitive; press Enter or leave the field to apply

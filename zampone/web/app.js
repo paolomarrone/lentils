@@ -1,5 +1,4 @@
 import { account_page, accounts_page } from './accounts.js';
-import { analysis_page } from './analysis.js';
 import { journal_page } from './journal.js';
 import { router } from './router.js';
 
@@ -15,7 +14,6 @@ const els = {
 const pages = {
 	account: account_page,
 	accounts: accounts_page,
-	analysis: analysis_page,
 	journal: journal_page,
 };
 

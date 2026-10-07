@@ -19,7 +19,7 @@ const assets = new Map([
 	['/components.js', ['components.js', 'text/javascript']],
 	['/accounts.js', ['accounts.js', 'text/javascript']],
 	['/journal.js', ['journal.js', 'text/javascript']],
-	['/analysis.js', ['analysis.js', 'text/javascript']],
+	['/gush.js', ['gush.js', 'text/javascript']],
 	['/style.css', ['style.css', 'text/css']],
 ]);
 
@@ -210,6 +210,7 @@ function api_response(file, url) {
 		if (!account) throw new HttpError(404, `Unknown account: ${accountId}`);
 		return {
 			file: basename(file), account: serialize_account(account), from: range.from, to: range.to,
+			commodities: ledger_commodities(ledger),
 			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
 				source: row.source,
 				line: row.line,
