@@ -287,8 +287,9 @@ tbody tr:hover { background: var(--hover); }
 .gush { position: relative; min-height: 280px; overflow: hidden; }
 .gush svg { cursor: grab; touch-action: none; }
 .gush svg:active { cursor: grabbing; }
-.gush-body { fill: #8b97a6; opacity: .4; pointer-events: none; }
-.gush-body.negative { fill: var(--negative); }
+.gush-body { opacity: .4; pointer-events: none; }
+.gush-body, .balance-positive { fill: #8b97a6; }
+.gush-body.negative, .balance-negative { fill: var(--negative); }
 .gush-center { stroke: var(--muted); stroke-width: .6; pointer-events: none; }
 .gush-flow { transition: opacity .12s ease; }
 .gush-flow.dimmed { opacity: .1; }

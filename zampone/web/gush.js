@@ -51,7 +51,11 @@ function draw_gush(d3, host, data, commodity, from, to) {
 	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
 		.attr('aria-label', `Balance and flows in ${commodity}`);
 	svg.append('text').attr('class', 'axis-label').attr('x', 8).attr('y', 16).text('Balance (absolute)');
-	svg.append('text').attr('class', 'axis-unit').attr('x', 8).attr('y', 32).text(commodity);
+	const balanceUnit = svg.append('text').attr('class', 'axis-unit').attr('x', 8).attr('y', 32)
+		.text(`${commodity} · `);
+	balanceUnit.append('tspan').attr('class', 'balance-positive').text('positive');
+	balanceUnit.append('tspan').text(' / ');
+	balanceUnit.append('tspan').attr('class', 'balance-negative').text('negative');
 	svg.append('text').attr('class', 'axis-label').attr('x', width - 8).attr('y', 16)
 		.attr('text-anchor', 'end').text('Flows (+in / −out)');
 	const flowUnit = svg.append('text').attr('class', 'axis-unit').attr('x', width - 8).attr('y', 32)
@@ -187,9 +191,6 @@ async function gush_report(accountId, commodity, from, to) {
 	}
 	let draw = () => {};
 	if (gush.events.length) {
-		if (gush.initial < 0 || gush.events.some(event => event.before < 0 || event.after < 0)) {
-			content.append(el('p', { className: 'chart-note' }, 'Negative balances are shown in red.'));
-		}
 		const chart = el('div', { className: 'chart gush' });
 		content.append(chart);
 		draw = () => draw_gush(d3, chart, gush, commodity, from, to);
