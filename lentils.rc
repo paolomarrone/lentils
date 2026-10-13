@@ -1,0 +1,2 @@
+#!/bin/rc
+exec qjs $home/lib/lentils/lentils-cli.js $*

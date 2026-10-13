@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { read_text, basename, dirname, relative, resolve } from './lentils-runtime.js';
 
 import { parse } from './lentils.js';
 
 const include = /^\s*include\s+"([^"]+)"\s*(?:;.*)?$/;
 
 function load(file, io = {}) {
-	const read = io.readFileSync ?? readFileSync;
+	const read = io.readFileSync ?? read_text;
 	const root = resolve(file);
 	const base = dirname(root);
 	const active = new Set();

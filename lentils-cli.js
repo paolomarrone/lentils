@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
-import fs from 'fs';
-import { fileURLToPath } from 'url';
+import * as runtime from './lentils-runtime.js';
 import { evaluate } from './lentils.js';
 import { format_account_inventory, format_entry } from './lentils-format.js';
 import { load } from './lentils-load.js';
@@ -40,10 +39,10 @@ function parse_day(value, next) {
 }
 
 function run(args, io = {}) {
-	const log = io.log ?? console.log;
-	const error = io.error ?? console.error;
-	const existsSync = io.existsSync ?? fs.existsSync;
-	const readFileSync = io.readFileSync ?? fs.readFileSync;
+	const log = io.log ?? runtime.log;
+	const error = io.error ?? runtime.error;
+	const existsSync = io.existsSync ?? runtime.exists;
+	const readFileSync = io.readFileSync ?? runtime.read_text;
 	const [command, filePath, accountId] = args;
 	let cli_options;
 
@@ -94,13 +93,8 @@ function run(args, io = {}) {
 	return 0;
 }
 
-function is_main_module() {
-	const entry = process.argv[1];
-	return entry && fs.existsSync(entry) && fs.realpathSync(entry) === fs.realpathSync(fileURLToPath(import.meta.url));
-}
-
-if (is_main_module()) {
-	process.exit(run(process.argv.slice(2)));
+if (runtime.is_main(import.meta)) {
+	runtime.exit(run(runtime.args));
 }
 
 function print_statements(options, statements, log = console.log) {

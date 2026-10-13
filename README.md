@@ -8,6 +8,27 @@ All bundled examples and test fixtures use fictional data. `DEMOFUND` and
 Run `node lentils-cli.js balance tests/test.lentils` to calculate a ledger, or
 `node lentils-cli.js parse tests/test.lentils` to inspect it. Run tests with `npm test`.
 
+The CLI also runs with QuickJS, including generated9/amd64:
+
+```sh
+qjs lentils-cli.js balance tests/test.lentils
+qjs lentils-cli.js register tests/test.lentils Assets --from 2040-01-10
+qjs tests/quickjs-check.mjs
+```
+
+Node and QuickJS share the ledger, loader and report code. Small runtime modules
+provide file access, paths, command-line arguments and output; QuickJS uses its
+built-in `std` and `os` modules. This does not require npm packages. Zampone's HTTP
+server still requires Node, and its web interface requires a browser.
+
+On Plan 9, `mk -f plan9.mk install` installs the CLI under `$home/bin/rc` and
+its modules under `$home/lib/lentils`. With `$home/bin/rc` bound into `/bin`, run:
+
+```rc
+lentils balance $home/lib/lentils/example.lentils
+lentils register $home/lib/lentils/example.lentils Assets:Investments
+```
+
 Ledgers can be split into files with relative includes (globs are not supported):
 
 ```text
