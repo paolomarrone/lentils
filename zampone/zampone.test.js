@@ -33,11 +33,17 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 			assert.equal(response.status, 200);
 			assert.match(response.headers.get('content-type'), /^text\/html/);
 			assert.match(html, /<script type="module" src="\/app\.js"><\/script>/);
+			assert.match(html, /<link rel="icon" href="\/logo\.svg" type="image\/svg\+xml" sizes="any">/);
+			assert.match(html, /<img src="\/logo\.svg" width="24" height="24" alt="">/);
 			assert.match(html, /data-view="accounts"/);
 			assert.match(html, /data-view="journal"/);
 			assert.doesNotMatch(html, /data-view="analysis"/);
 		}
 
+		const logo = await fetch(`${base}/logo.svg`);
+		assert.equal(logo.status, 200);
+		assert.match(logo.headers.get('content-type'), /^image\/svg\+xml/);
+		assert.match(await logo.text(), /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
 		const module = await fetch(`${base}/accounts.js`);
 		assert.equal(module.status, 200);
 		assert.match(module.headers.get('content-type'), /^text\/javascript/);

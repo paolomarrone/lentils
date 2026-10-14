@@ -38,6 +38,9 @@ header {
 
 .brand {
 	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	font-size: 16px;
 	font-weight: 750;
 	letter-spacing: -.03em;

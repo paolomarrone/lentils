@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 8 114 114" role="img" aria-labelledby="title">
+  <title id="title">Lentils</title>
+  <g fill="#a4422f" stroke="#e5a47d" stroke-width="3" stroke-linecap="round">
+    <g transform="translate(34 39) rotate(-30)">
+      <ellipse rx="25" ry="19" stroke="none"/>
+      <path d="M-17 6C-11 15 8 17 17 7" fill="none"/>
+    </g>
+    <g transform="translate(92 39) rotate(28)">
+      <ellipse rx="25" ry="19" stroke="none"/>
+      <path d="M-17 6C-11 15 8 17 17 7" fill="none"/>
+    </g>
+    <g transform="translate(63 91) rotate(-8)">
+      <ellipse rx="25" ry="19" stroke="none"/>
+      <path d="M-17 6C-11 15 8 17 17 7" fill="none"/>
+    </g>
+  </g>
+</svg>

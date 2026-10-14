@@ -13,6 +13,7 @@ import { valuation_register } from '../lentils-value.js';
 
 const web = new URL('./web/', import.meta.url);
 const assets = new Map([
+	['/logo.svg', ['../../logo.svg', 'image/svg+xml']],
 	['/app.js', ['app.js', 'text/javascript']],
 	['/api.js', ['api.js', 'text/javascript']],
 	['/router.js', ['router.js', 'text/javascript']],
