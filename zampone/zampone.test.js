@@ -103,6 +103,45 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 	});
 });
 
+test('commodity metadata does not change Zampone reports or transaction fields', async () => {
+	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
+	const file = join(directory, 'ledger.lentils');
+	const source = `2000-01-01 open Wallet
+2000-01-01 open Outside
+2000-01-02 "Opening" #example
+    Wallet 10 EUR
+    Outside
+`;
+	try {
+		writeFileSync(file, source);
+		await with_server(async base => {
+			const paths = ['/api/accounts?at=2000-01-03', '/api/journal', '/api/register/Wallet',
+				'/api/valuation/Wallet?commodity=EUR'];
+			const before = [];
+			for (const path of paths) {
+				const response = await fetch(base + path);
+				assert.equal(response.status, 200);
+				before.push(await response.json());
+			}
+			writeFileSync(file, source + `2000-01-03 commodity EUR
+    name: "Euro"
+    tags: "#not-a-transaction"
+    price: "999"
+    currency: "USD"
+    yahoo: "not-a-provider-symbol"
+    source: "not-a-source-file"
+`);
+			for (const [i, path] of paths.entries()) {
+				const response = await fetch(base + path);
+				assert.equal(response.status, 200);
+				assert.deepEqual(await response.json(), before[i]);
+			}
+		}, file);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test('zampone returns JSON errors for invalid API requests', async () => {
 	await with_server(async base => {
 		const missing = await fetch(`${base}/api/register/Missing`);

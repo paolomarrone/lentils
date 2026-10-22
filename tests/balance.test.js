@@ -4,6 +4,42 @@ import assert from 'node:assert/strict';
 import { evaluate } from '../lentils.js';
 import { parseLedger, parseAndBalanceLedger, accountById, assertMessage } from './helpers.js';
 
+test('commodity metadata survives evaluation without changing accounting or requiring declarations', () => {
+	const parsed = parseLedger(`
+		2000-01-01 open Wallet
+		2000-01-01 open Broker
+		2000-01-02 "buy"
+			Broker 2 DEMOFUND {10 EUR}
+			Wallet -20 EUR
+		2000-01-03 commodity DEMOFUND
+			name: "Demo fund"
+			yahoo: "anything"
+			price: "not a number"
+		2000-01-04 balance Broker 2 DEMOFUND
+	`);
+	const declaration = parsed.statements.find(statement => statement.type === 'commodity');
+	Object.freeze(declaration.properties);
+	Object.freeze(declaration);
+	for (const ledger of [evaluate(parsed), evaluate(parsed)]) {
+		assert.equal(ledger.statements.find(statement => statement.type === 'commodity'), declaration);
+		assert.deepEqual({ ...declaration.properties }, { name: 'Demo fund', yahoo: 'anything', price: 'not a number' });
+		assert.equal(accountById(ledger.accounts, 'Broker').commodities.DEMOFUND.toString(), '2');
+		assert.equal(accountById(ledger.accounts, 'Wallet').commodities.EUR.toString(), '-20');
+	}
+	const early = evaluate(parsed, { before: new Date('2000-01-03T00:00:00Z') });
+	assert.equal(early.statements.some(statement => statement.type === 'commodity'), false);
+	assert.equal(accountById(early.accounts, 'Broker').commodities.DEMOFUND.toString(), '2');
+});
+
+test('evaluate rejects repeated commodity declarations, without affecting syntax-only parsing', () => {
+	for (const symbol of ['DEMOFUND', '__proto__']) {
+		const parsed = parseLedger(`2000-01-02 commodity ${symbol}\n2000-01-01 commodity ${symbol}`);
+		assert.equal(parsed.statements.length, 2);
+		assertMessage(() => evaluate(parsed), new RegExp(`^1: duplicated commodity: ${symbol}$`));
+		assert.equal(evaluate(parsed, { before: new Date('2000-01-02T00:00:00Z') }).statements.length, 1);
+	}
+});
+
 test('fills a missing posting from the transaction residual', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets

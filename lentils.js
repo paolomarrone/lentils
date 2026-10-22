@@ -92,16 +92,19 @@ const grammar = (() => {
 	const info       = /"[^\"]+"/.source;
 	const tags       = /#\w+(?:\s+#\w+)*/.source;
 	const booking    = /AVG|FIFO/.source;
+	const property   = /(?<property_key>[A-Za-z_][\w.-]*):\s*(?<property_value>"(?:[^"\\]|\\.)*")/.source;
 	const s          = /\s+/.source;
 	const endline    = /\s*(?:;.*)?$/.source;
 
 	return new RegExp(
+		`^${property}${endline}|` +
 		`^(option${s}"booking_method"${s}"(?<option_booking_method>${booking})")${endline}|` +
 		`^((?<date>${date})${s}` +
 			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
 			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_commodity>${commodity}))|` +
 			`(price${s}(?<price_base>${commodity})${s}(?<price_amount>${number})${s}(?<price_quote>${commodity}))|` +
+			`(commodity${s}(?<commodity>${commodity}))|` +
 			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
 		`)${endline}|` +
 		`^((?<entry_account>${account})` +
@@ -144,6 +147,17 @@ function parse(input) {
 
 			const { groups } = match;
 
+			if (groups.property_key) {
+				if (statement?.type !== 'commodity') {
+					throw new Error('property outside commodity declaration');
+				}
+				if (groups.property_key in statement.properties) {
+					throw new Error(`duplicated property: ${groups.property_key}`);
+				}
+				statement.properties[groups.property_key] = JSON.parse(groups.property_value);
+				continue;
+			}
+
 			if (groups.option_booking_method) {
 				const option = {
 					name: 'booking_method',
@@ -154,6 +168,7 @@ function parse(input) {
 					throw new Error(`duplicated option: ${option.name}`);
 				}
 				options.push(option);
+				statement = undefined;
 				continue;
 			}
 
@@ -184,6 +199,13 @@ function parse(input) {
 					base: groups.price_base,
 					amount: new Big(groups.price_amount.replace(/^\+/, '')),
 					quote: groups.price_quote,
+				};
+			}
+			else if (groups.commodity) {
+				statement = {
+					type: 'commodity',
+					commodity: groups.commodity,
+					properties: Object.create(null),
 				};
 			}
 			else if (groups.record_info) {
@@ -351,6 +373,7 @@ function buildAccounts(options, statements) {
 function balance(statements, accountsById) {
 	const evaluated = [];
 	const weights = new WeakMap();
+	const commodities = new Set();
 
 	for (let i = 0; i < statements.length; i++) {
 		const statement = statements[i];
@@ -430,6 +453,12 @@ function balance(statements, accountsById) {
 		}
 		if (statement.type === 'price' && (statement.amount.lte(0) || statement.base === statement.quote)) {
 			throw new Error(`${at}: prices must be positive and convert distinct commodities`);
+		}
+		if (statement.type === 'commodity') {
+			if (commodities.has(statement.commodity)) {
+				throw new Error(`${at}: duplicated commodity: ${statement.commodity}`);
+			}
+			commodities.add(statement.commodity);
 		}
 
 		if (statement.type === 'balance') {

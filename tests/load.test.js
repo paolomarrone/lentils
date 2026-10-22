@@ -108,3 +108,33 @@ test('evaluation errors identify the included file', () => {
 		assert.throws(() => evaluate(load(join(directory, 'main.lentils'))), /broken\.lentils:1: account not open: Missing/);
 	});
 });
+
+test('load preserves included commodity metadata and its source location', () => {
+	fixture({
+		'main.lentils': 'include "commodities.lentils"\n2000-01-01 commodity EUR',
+		'commodities.lentils': '; comment\n2000-01-01 commodity DEMOFUND\n  name: "Demo fund"\n  yahoo: "DEMO.DE"',
+	}, directory => {
+		const { statements } = evaluate(load(join(directory, 'main.lentils')));
+		assert.equal(statements[0].source, 'commodities.lentils');
+		assert.equal(statements[0].line, 2);
+		assert.deepEqual({ ...statements[0].properties }, { name: 'Demo fund', yahoo: 'DEMO.DE' });
+		assert.deepEqual(Object.keys(statements[1].properties), []);
+	});
+});
+
+test('commodity errors in includes identify the declaration or property source line', () => {
+	fixture({
+		'main.lentils': 'include "commodities.lentils"',
+		'commodities.lentils': '2000-01-01 commodity DEMOFUND\n  name: "First"\n  name: "Second"',
+	}, directory => {
+		assert.throws(() => load(join(directory, 'main.lentils')),
+			/Parsing error at commodities\.lentils:3:.*duplicated property: name/);
+	});
+	fixture({
+		'main.lentils': '2000-01-01 commodity DEMOFUND\ninclude "commodities.lentils"',
+		'commodities.lentils': '; comment\n2000-01-02 commodity DEMOFUND',
+	}, directory => {
+		assert.throws(() => evaluate(load(join(directory, 'main.lentils'))),
+			/commodities\.lentils:2: duplicated commodity: DEMOFUND/);
+	});
+});

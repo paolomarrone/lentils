@@ -41,6 +41,21 @@ test('price statements are parsed, evaluated, and validated', () => {
 	`)), /prices must be positive/);
 });
 
+test('commodity properties do not act as prices or change valuation reports', () => {
+	const ledger = evaluate(parse(source));
+	const withMetadata = evaluate(parse(`${source}
+		2000-01-04 commodity FUND
+			price: "999"
+			currency: "USD"
+			yahoo: "not a provider symbol"
+		2000-01-06 commodity UNUSED
+	`));
+	for (const from of [undefined, new Date('2000-01-04T00:00:00Z'), new Date('2000-01-06T00:00:00Z')]) {
+		assert.deepEqual(valuation_register(withMetadata, 'Holdings', 'EUR', from),
+			valuation_register(ledger, 'Holdings', 'EUR', from));
+	}
+});
+
 test('valuation register separates account flows from market changes', () => {
 	const report = valuation_register(evaluate(parse(source)), 'Holdings', 'EUR');
 	assert.equal(report.opening.toString(), '0');

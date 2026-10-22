@@ -116,6 +116,11 @@ function print_statements(options, statements, log = console.log) {
 			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount.toString());
 		} else if (st.type == 'price') {
 			log(date, st.type.toUpperCase(), st.base, st.amount.toString(), st.quote);
+		} else if (st.type == 'commodity') {
+			log(date, st.type.toUpperCase(), st.commodity);
+			for (const [key, value] of Object.entries(st.properties)) {
+				log(`\t${key}: ${JSON.stringify(value)}`);
+			}
 		} else if (st.type == "record") {
 			if (st.tags) {
 				log(date, st.info, st.tags);

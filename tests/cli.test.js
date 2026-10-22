@@ -122,6 +122,27 @@ function runLedger(args, input = '') {
 	return { status, output, errors };
 }
 
+test('CLI displays commodity declarations and quoted properties in parse and balance output', () => {
+	for (const command of ['parse', 'balance']) {
+		const result = runLedger([command, 'ledger.lentils'], String.raw`
+			2000-01-01 09:30 commodity DEMOFUND
+				name: "Demo \"fund\"; example"
+				yahoo: "DEMO.DE"
+				note: "first\nsecond"
+				empty: ""
+		`);
+		assert.equal(result.status, 0);
+		assert.deepEqual(result.errors, []);
+		assert.deepEqual(result.output.slice(1, 6), [
+			'2000-01-01 09:30:00 COMMODITY DEMOFUND',
+			'\tname: "Demo \\"fund\\"; example"',
+			'\tyahoo: "DEMO.DE"',
+			'\tnote: "first\\nsecond"',
+			'\tempty: ""',
+		]);
+	}
+});
+
 test('CLI prints price and balance decimals without losing statement times', () => {
 	const result = runLedger(['parse', 'ledger.lentils'], `
 		2000-01-01 open Holdings
@@ -273,24 +294,30 @@ test('register handles empty accounts and rejects unknown accounts', () => {
 	assert.match(unknown.errors[0].message, /Unknown account: Assets:Missing/);
 });
 
-test('register validates the entire ledger before printing any rows', () => {
+test('report commands validate the entire ledger before printing, even with date filters', () => {
 	for (const [invalid, message] of [
 		['not a directive', /Parsing error/],
 		['2000-01-03 balance Assets 0 EUR', /balance mismatch/],
 		['2000-01-03 "unbalanced"\nExpenses 1 EUR', /doesn\'t balance to 0/],
+		['2000-01-03 commodity EUR\n2000-01-04 commodity EUR', /duplicated commodity: EUR/],
 	]) {
-		const result = runLedger(['register', 'ledger.lentils', 'Assets'], `
-			2000-01-01 open Assets
-			2000-01-01 open Equity
-			2000-01-01 open Expenses
-			2000-01-02 "valid"
-				Assets 1 EUR
-				Equity
-			${invalid}
-		`);
-		assert.equal(result.status, 1);
-		assert.deepEqual(result.output, []);
-		assert.match(result.errors[0].message, message);
+		for (const args of [
+			['register', 'ledger.lentils', 'Assets', '--to', '2000-01-02'],
+			['balance', 'ledger.lentils', '--at', '2000-01-02'],
+		]) {
+			const result = runLedger(args, `
+				2000-01-01 open Assets
+				2000-01-01 open Equity
+				2000-01-01 open Expenses
+				2000-01-02 "valid"
+					Assets 1 EUR
+					Equity
+				${invalid}
+			`);
+			assert.equal(result.status, 1);
+			assert.deepEqual(result.output, []);
+			assert.match(result.errors[0].message, message);
+		}
 	}
 });
 

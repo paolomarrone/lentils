@@ -74,6 +74,23 @@ Requires Node.js and a modern browser. There is no authentication: keep it local
 - Dates accept an optional `HH:MM[:SS]`. Entries are processed chronologically.
 - `;` starts a comment. `include "other.lentils"` loads a file relative to the containing file.
 
+### Commodities
+
+Optional declarations attach arbitrary string properties to a commodity:
+
+```text
+2026-01-01 commodity VWCE
+    name: "Vanguard FTSE All-World"
+    isin: "IE00BK5BQT80"
+    yahoo: "VWCE.DE"
+```
+
+- Property names start with a letter or `_`, followed by letters, digits, `_`, `-` or `.`.
+  Values are double-quoted strings, with JSON escapes such as `\"` and `\\`.
+- No property has a built-in meaning: these are metadata, not prices or accounting rules.
+- Declare each commodity at most once; property names must be unique within a declaration.
+  Commodities can be used without being declared, or before their declaration date.
+
 ### Costs and prices
 
 Add these transactions to the example above. `ABC` is a fictional security.

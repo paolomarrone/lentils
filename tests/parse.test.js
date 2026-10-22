@@ -3,6 +3,105 @@ import assert from 'node:assert/strict';
 
 import { parseLedger, evaluateLedger, accountById, assertMessage } from './helpers.js';
 
+test('commodity declarations preserve arbitrary string properties and chronological order', () => {
+	const { statements } = parseLedger(`
+		2000-01-02 09:30 commodity DEMOFUND ; optional metadata
+			name: "Demo fund"
+			isin: "a user-defined identifier"
+			; comments and blank lines do not end a declaration
+
+			yahoo: "DEMO.DE"
+			my-property.key: "custom"
+		2000-01-01 commodity EUR
+	`);
+	assert.equal(statements.length, 2);
+	assert.equal(statements[0].commodity, 'EUR');
+	assert.deepEqual(Object.keys(statements[0].properties), []);
+	const declaration = statements[1];
+	assert.equal(declaration.type, 'commodity');
+	assert.equal(declaration.commodity, 'DEMOFUND');
+	assert.equal(declaration.date.toISOString(), '2000-01-02T09:30:00.000Z');
+	assert.equal(declaration.line, 1);
+	assert.deepEqual({ ...declaration.properties }, {
+		name: 'Demo fund', isin: 'a user-defined identifier', yahoo: 'DEMO.DE', 'my-property.key': 'custom',
+	});
+});
+
+test('commodity property strings accept empty values, Unicode, comments and JSON escapes', () => {
+	const { statements } = parseLedger(String.raw`
+		2000-01-01 commodity DEMO.FUND
+			name: "Fondo città; \"demo\"" ; actual comment
+			path: "a\\b"
+			note: "first\nsecond\t\u20ac"
+			empty: ""
+	`);
+	assert.deepEqual({ ...statements[0].properties }, {
+		name: 'Fondo città; "demo"', path: 'a\\b', note: 'first\nsecond\t€', empty: '',
+	});
+});
+
+test('commodity properties round-trip JSON strings and stay separate across declarations', () => {
+	for (const value of ['', '"', '\\', '\\"; comment', '\t\n\r\b\f\u0000', 'città €']) {
+		const { statements } = parseLedger([
+			'2000-01-01 commodity EUR',
+			`  name: ${JSON.stringify(value)} ; comment`,
+			'2000-01-01 commodity USD',
+			'  name: "Dollar"',
+		].join('\r\n'));
+		assert.equal(statements[0].properties.name, value);
+		assert.equal(statements[1].properties.name, 'Dollar');
+		assert.notEqual(statements[0].properties, statements[1].properties);
+	}
+});
+
+test('commodity properties cannot overwrite statement fields or object prototypes', () => {
+	const { statements } = parseLedger(`
+		2000-01-01 commodity __proto__
+			type: "record"
+			date: "not a date"
+			commodity: "EUR"
+			__proto__: "custom"
+			constructor: "custom"
+			toString: "custom"
+	`);
+	const declaration = statements[0];
+	assert.equal(declaration.type, 'commodity');
+	assert.equal(declaration.date.toISOString(), '2000-01-01T00:00:00.000Z');
+	assert.equal(declaration.commodity, '__proto__');
+	assert.equal(Object.getPrototypeOf(declaration.properties), null);
+	assert.deepEqual({ ...declaration.properties }, {
+		type: 'record', date: 'not a date', commodity: 'EUR',
+		['__proto__']: 'custom', constructor: 'custom', toString: 'custom',
+	});
+});
+
+test('properties must belong to the immediately preceding commodity declaration', () => {
+	for (const prefix of [
+		'', '2000-01-01 open Wallet', '2000-01-01 close Wallet',
+		'2000-01-01 balance Wallet 0 EUR', '2000-01-01 price DEMOFUND 10 EUR',
+		'2000-01-01 "transaction"\nWallet 1 EUR',
+		'2000-01-01 commodity DEMOFUND\noption "booking_method" "FIFO"',
+	]) {
+		assertMessage(() => parseLedger(`${prefix}\n  name: "misplaced"`), /property outside commodity declaration/);
+	}
+	assertMessage(() => parseLedger('2000-01-01 commodity DEMOFUND\nWallet 1 EUR'), /entry for no record/);
+});
+
+test('parse rejects repeated property keys and malformed commodity declarations or properties', () => {
+	for (const key of ['name', '__proto__']) {
+		assertMessage(() => parseLedger(`2000-01-01 commodity DEMOFUND\n${key}: ""\n${key}: "second"`),
+			new RegExp(`Parsing error at line 3:.*duplicated property: ${key}`));
+	}
+	for (const property of ['name:', 'name: unquoted', 'name: 12', 'name: true', 'name: "unterminated',
+		'name: "valid" trailing', '1key: "value"', String.raw`name: "bad\q"`, String.raw`name: "bad\uXXXX"`]) {
+		assertMessage(() => parseLedger(`2000-01-01 commodity DEMOFUND\n${property}`), /Parsing error at line 2:/);
+	}
+	for (const declaration of ['2000-01-01 commodity', '2000-01-01 commodity DEMOFUND extra',
+		'2000-02-30 commodity DEMOFUND', '2000-01-01 commodity "DEMOFUND"']) {
+		assertMessage(() => parseLedger(declaration), /Parsing error at line 1:/);
+	}
+});
+
 test('open accounts default to the AVG booking method', () => {
 	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
