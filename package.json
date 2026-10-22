@@ -20,7 +20,8 @@
   "type": "module",
   "main": "lentils-cli.js",
   "bin": {
-    "lentils": "./lentils-cli.js"
+    "lentils": "./lentils-cli.js",
+    "lentils-price": "./lentils-price.js"
   },
   "directories": {
     "test": "tests"

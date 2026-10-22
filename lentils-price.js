@@ -1,0 +1,218 @@
+#!/usr/bin/env node
+
+import Big from './big.mjs';
+import { is_main } from './lentils-node.js';
+import { load } from './lentils-load.js';
+import { evaluate } from './lentils.js';
+
+const usage = `Usage: lentils-price [--date YYYY-MM-DD] FILE
+       lentils-price [--date YYYY-MM-DD] COMMODITY=SOURCE/SYMBOL ...
+
+Reads commodity properties from FILE and its includes:
+  yahoo: "VWCE.DE"        Yahoo symbol
+  ecb: "USD"              ECB reference rate in EUR (or "USD/GBP" for GBP)
+Other properties and commodities without a supported source are ignored.
+
+Direct quotes without a ledger:
+  VWCE=yahoo/VWCE.DE       Yahoo quote in its trading currency
+  USD=ecb/USD             ECB reference rate in EUR
+  EUR=ecb/EUR/USD         ECB reference rate in another currency
+
+Prints price directives to stdout; never modifies ledger files.
+--date selects the latest observation on or before that day (up to 7 days back).
+Without --date, fetches the latest quote. Requires Node.js 22 or newer.`;
+
+const day_ms = 86400000;
+const commodity = /^[\w$£€.]+$/;
+
+function day(value) {
+	const date = new Date(`${value}T00:00:00Z`);
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== value) {
+		throw new Error(`Invalid date: ${value}`);
+	}
+	return +date;
+}
+
+function positive(value) {
+	if (typeof value !== 'string' || !/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) {
+		throw new Error('Missing or invalid price');
+	}
+	const amount = new Big(value);
+	if (amount.lte(0)) throw new Error('Price must be positive');
+	return amount;
+}
+
+function market_day(timestamp, timeZone) {
+	if (!timeZone || typeof timestamp !== 'string' || !/^-?\d+$/.test(timestamp)) {
+		throw new Error('Missing or invalid quote time or timezone');
+	}
+	const date = new Date(Number(timestamp) * 1000);
+	const parts = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+		.formatToParts(date);
+	const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+	return `${values.year}-${values.month}-${values.day}`;
+}
+
+async function yahoo(symbol, date, read) {
+	const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`);
+	url.searchParams.set('interval', '1d');
+	if (date) {
+		// Allow for exchanges whose trading day starts or ends on another UTC date.
+		url.searchParams.set('period1', (day(date) - 8 * day_ms) / 1000);
+		url.searchParams.set('period2', (day(date) + 2 * day_ms) / 1000);
+	} else {
+		url.searchParams.set('range', '1d');
+	}
+	// Keep the provider's decimal text rather than round it through a JS Number.
+	const data = JSON.parse(await read(url.href), (key, value, context) =>
+		typeof value === 'number' ? context.source : value);
+	if (data.chart?.error) throw new Error(data.chart.error.description || 'Yahoo returned an error');
+	const result = data.chart?.result?.[0];
+	const meta = result?.meta;
+	if (!meta) throw new Error('Yahoo returned no quote');
+	let quote;
+	if (date) {
+		const timestamps = result.timestamp;
+		const closes = result.indicators?.quote?.[0]?.close;
+		if (!Array.isArray(timestamps) || !Array.isArray(closes) || timestamps.length !== closes.length) {
+			throw new Error('Yahoo returned no daily closes');
+		}
+		for (let i = 0; i < timestamps.length; i++) {
+			if (closes[i] === null) continue;
+			const at = market_day(timestamps[i], meta.exchangeTimezoneName);
+			if (at > date || day(at) < day(date) - 7 * day_ms) continue;
+			if (!quote || Number(timestamps[i]) > quote.time) {
+				quote = { date: at, amount: positive(closes[i]), time: Number(timestamps[i]) };
+			}
+		}
+	} else {
+		quote = { date: market_day(meta.regularMarketTime, meta.exchangeTimezoneName), amount: positive(meta.regularMarketPrice) };
+	}
+	if (!quote) throw new Error(`No quote on or within 7 days before ${date}`);
+	quote.commodity = meta.currency;
+	// Yahoo also quotes securities in minor currency units.
+	const major = new Map([['GBp', 'GBP'], ['GBX', 'GBP'], ['ZAc', 'ZAR'], ['ILA', 'ILS']]).get(meta.currency);
+	if (major) {
+		quote.commodity = major;
+		quote.amount = quote.amount.times('0.01');
+	}
+	return quote;
+}
+
+async function ecb(symbol, date, read) {
+	const [base, currency = 'EUR'] = symbol.split('/');
+	const xml = await read(`https://www.ecb.europa.eu/stats/eurofxref/eurofxref-${date ? 'hist' : 'daily'}.xml`);
+	let selected;
+	// This is the ECB's small, fixed Cube format, not a general XML reader.
+	for (const match of xml.matchAll(/<Cube\s+time=['"](\d{4}-\d{2}-\d{2})['"]\s*>([\s\S]*?)<\/Cube>/g)) {
+		const at = match[1];
+		day(at);
+		if (date && (at > date || day(at) < day(date) - 7 * day_ms)) continue;
+		if (!selected || at > selected[1]) selected = match;
+	}
+	if (!selected) throw new Error(date ? `No ECB rates on or within 7 days before ${date}` : 'ECB returned no rates');
+	const rates = new Map([['EUR', new Big(1)]]);
+	for (const [tag] of selected[2].matchAll(/<Cube\b[^>]*\/>/g)) {
+		const code = tag.match(/\bcurrency=['"]([A-Z]{3})['"]/)?.[1];
+		const value = tag.match(/\brate=['"]([^'"]+)['"]/)?.[1];
+		if (code) rates.set(code, positive(value));
+	}
+	if (!rates.has(base) || !rates.has(currency)) throw new Error(`No ECB rate for ${symbol} on ${selected[1]}`);
+	return { date: selected[1], amount: rates.get(currency).div(rates.get(base)), commodity: currency };
+}
+
+const sources = new Map([['yahoo', yahoo], ['ecb', ecb]]);
+
+function specification(value) {
+	const match = value.match(/^([^=]+)=([^/]+)\/(.+)$/);
+	if (!match || !commodity.test(match[1])) throw new Error(`Invalid quote specification: ${value}`);
+	const [, base, source, symbol] = match;
+	if (!sources.has(source)) throw new Error(`Unknown source: ${source}`);
+	if (source === 'yahoo' && (!/^[A-Za-z0-9^][A-Za-z0-9.^=_-]*$/.test(symbol) || symbol.length > 100)) {
+		throw new Error(`Invalid Yahoo symbol: ${symbol}`);
+	}
+	if (source === 'ecb' && !/^[A-Z]{3}(?:\/[A-Z]{3})?$/.test(symbol)) throw new Error(`Invalid ECB pair: ${symbol}`);
+	return { base, source, symbol, label: value };
+}
+
+function ledger_requests(file, io) {
+	const parsed = load(file, io);
+	// Validate declarations without requiring transactions to balance first.
+	const { statements } = evaluate({
+		...parsed, statements: parsed.statements.filter(statement => statement.type === 'commodity'),
+	});
+	const requests = [];
+	for (const statement of statements) {
+		for (const [source, symbol] of Object.entries(statement.properties)) {
+			if (!sources.has(source)) continue;
+			const at = `${statement.source}:${statement.line}`;
+			try {
+				const request = specification(`${statement.commodity}=${source}/${symbol}`);
+				requests.push({ ...request, label: `${at} ${request.label}` });
+			} catch (cause) {
+				throw new Error(`${at} ${statement.commodity}: ${cause.message}`);
+			}
+		}
+	}
+	return requests;
+}
+
+async function run(args, io = {}) {
+	const log = io.log ?? console.log;
+	const error = io.error ?? console.error;
+	const fetch = io.fetch ?? globalThis.fetch;
+	if (args.length === 1 && ['help', '--help', '-h'].includes(args[0])) {
+		log(usage);
+		return 0;
+	}
+	try {
+		let date;
+		const inputs = new Set();
+		for (let i = 0; i < args.length; i++) {
+			if (args[i] === '--date' && !date) {
+				date = args[++i];
+				day(date);
+			} else if (args[i].startsWith('-')) {
+				throw new Error(`Unknown or repeated option: ${args[i]}`);
+			} else inputs.add(args[i]);
+		}
+		if (!inputs.size) throw new Error(usage);
+		const values = [...inputs];
+		const requests = values.length === 1 && !/^[^/\\=]+=/.test(values[0])
+			? ledger_requests(values[0], io)
+			: values.map(specification);
+		const cache = new Map();
+		function read(url) {
+			if (!cache.has(url)) cache.set(url, (async () => {
+				const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+				if (!response.ok) throw new Error(`HTTP ${response.status} from ${new URL(url).hostname}`);
+				return response.text();
+			})());
+			return cache.get(url);
+		}
+		const lines = [];
+		for (const { base, source, symbol, label } of requests) {
+			try {
+				const quote = await sources.get(source)(symbol, date, read);
+				if (quote.amount.lte(0)) throw new Error('Price must be positive after rounding');
+				if (typeof quote.commodity !== 'string' || !commodity.test(quote.commodity) || base === quote.commodity) {
+					throw new Error('Missing, invalid or identical quote currency');
+				}
+				day(quote.date);
+				lines.push(`${quote.date} price ${base} ${quote.amount.toFixed()} ${quote.commodity}`);
+			} catch (cause) {
+				throw new Error(`${label}: ${cause.message}`);
+			}
+		}
+		// A failed batch must not leave a partially usable price file on stdout.
+		if (lines.length) log(lines.join('\n'));
+		return 0;
+	} catch (cause) {
+		error(cause.message);
+		return 1;
+	}
+}
+
+if (is_main(import.meta)) process.exitCode = await run(process.argv.slice(2));
+
+export { run };

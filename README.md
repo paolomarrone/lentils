@@ -34,6 +34,42 @@ Replace `tests/test.lentils` with your ledger path. Run tests with `npm test`.
 - **Plan 9:** `mk -f plan9.mk install` installs modules and an example under `$home/lib/lentils`,
   and a `lentils` wrapper under `$home/bin/rc`. Requires QuickJS; also runs on generated9/amd64.
 
+### Prices
+
+`lentils-price` fetches quotes and prints ledger-ready `price` directives.
+Requires Node.js 22+ and internet access; no extra packages or API keys.
+
+```sh
+node lentils-price.js ledger.lentils
+node lentils-price.js --date 2026-10-16 ledger.lentils >> prices.lentils
+```
+
+Sources are properties on [commodity declarations](#commodities):
+
+```text
+2026-01-01 commodity VWCE
+    yahoo: "VWCE.DE"
+2026-01-01 commodity USD
+    ecb: "USD"
+```
+
+- Reads the ledger and its `include` files. Fetches each supported provider property;
+  other properties and commodities without a source are ignored. Nothing to fetch means no output.
+- `yahoo: "VWCE.DE"`: latest market quote, or daily close with `--date`, in the symbol's trading currency.
+  Minor units (`GBp`/`GBX`, `ZAc`, `ILA`) are converted to `GBP`, `ZAR`, `ILS`.
+- `ecb: "USD"`: [ECB reference rate](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+  in EUR. `ecb: "EUR/USD"` gives USD per EUR. Cross rates use decimal division (20 decimal places).
+- Provider symbols, not URLs; the command builds the requests. Declarations are validated,
+  but transactions need not balance to fetch prices. The accounting engine does not interpret these properties.
+- `--date` selects the last observation on or before that day, looking back at most seven days.
+  Output keeps the observation's date, not the requested date; Yahoo dates use the exchange timezone.
+- Prices retain the provider's precision, including extra digits in Yahoo historical closes.
+  Yahoo's endpoint is unofficial and can change or rate-limit requests.
+- No ledger files are modified. Use `include "prices.lentils"` to load saved output.
+  Errors go to stderr with a nonzero exit status; a failed batch prints no price directives.
+
+For a direct quote without a ledger: `node lentils-price.js VWCE=yahoo/VWCE.DE USD=ecb/USD`.
+
 ### Web UI (Zampone)
 
 ```sh
@@ -87,7 +123,7 @@ Optional declarations attach arbitrary string properties to a commodity:
 
 - Property names start with a letter or `_`, followed by letters, digits, `_`, `-` or `.`.
   Values are double-quoted strings, with JSON escapes such as `\"` and `\\`.
-- No property has a built-in meaning: these are metadata, not prices or accounting rules.
+- No property has a built-in meaning in the accounting engine: these are metadata, not prices or accounting rules.
 - Declare each commodity at most once; property names must be unique within a declaration.
   Commodities can be used without being declared, or before their declaration date.
 
@@ -133,7 +169,8 @@ More examples: [tests/test.lentils](tests/test.lentils).
 ## Credits and license
 
 - [Beancount](https://github.com/beancount/beancount), by Martin Blais and contributors,
-  for the inspiration; [Fava](https://github.com/beancount/fava) for the idea behind Zampone.
+  for the inspiration; [bean-price](https://github.com/beancount/beanprice) for price fetching,
+  and [Fava](https://github.com/beancount/fava) for the idea behind Zampone.
 - [big.js](https://github.com/MikeMcl/big.js), by Michael Mclaughlin — decimal arithmetic,
   bundled as `big.mjs` (MIT).
 - [D3](https://d3js.org/), by Mike Bostock and contributors — charts, loaded from a CDN (ISC).
