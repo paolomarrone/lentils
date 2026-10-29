@@ -446,9 +446,7 @@ function balance(statements, accountsById) {
 				throw new Error(`${at}: doesn't balance to 0 (${remaining.join(', ')})`);
 			}
 
-			const record = entries === statement.entries ? statement : { ...statement, entries };
-			validateSaleProceeds(record);
-			evaluated.push(record);
+			evaluated.push(entries === statement.entries ? statement : { ...statement, entries });
 			continue;
 		}
 		if (statement.type === 'price' && (statement.amount.lte(0) || statement.base === statement.quote)) {
@@ -525,39 +523,6 @@ function settleEntry(record, entry, account, transfers) {
 	}
 	addAmount(account.commodities, commodity, amount);
 	return weights;
-}
-
-function validateSaleProceeds(record) {
-	const residuals = Object.create(null);
-	let hasPricedReduction = false;
-
-	record.entries.forEach(entry => {
-		if (!entry.commodity || entry.inferred) {
-			return;
-		}
-
-		if (entry.cost && entry.price && entry.amount.lt(0)) {
-			hasPricedReduction = true;
-		}
-
-		// Unpriced {} postings transfer the same lots, so their costs cancel.
-		if (entry.cost && !entry.cost.commodity && !entry.price) return;
-		const value = entry.cost?.commodity ? entry.cost : entry.price;
-		addAmount(residuals, value?.commodity ?? entry.commodity,
-			value ? value.total_amount.times(entry.amount.lt(0) ? -1 : 1) : entry.amount);
-	});
-
-	if (!hasPricedReduction) {
-		return;
-	}
-
-	const remaining = Object.entries(residuals)
-		.filter(([, amount]) => !amount.eq(0))
-		.map(([commodity, amount]) => `${amount.toString()} ${commodity}`);
-
-	if (remaining.length) {
-		throw new Error(`${location(record)}: sale proceeds mismatch (${remaining.join(', ')})`);
-	}
 }
 
 function addAmount(target, commodity, amount) {

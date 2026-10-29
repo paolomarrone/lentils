@@ -237,8 +237,8 @@ test('unit prices on sales are accepted and still infer gains from cost basis', 
 	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND, undefined);
 });
 
-test('priced sales reject proceeds that do not match the sale price', () => {
-	const ledger = parseLedger(`
+test('costed sales balance independently of their annotated price', () => {
+	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
@@ -255,10 +255,12 @@ test('priced sales reject proceeds that do not match the sale price', () => {
 		Income:CapitalGain
 	`);
 
-	assertMessage(() => evaluate(ledger), /sale proceeds mismatch/);
+	assert.equal(statements.at(-1).entries[2].amount.toString(), '-40');
+	assert.equal(accountById(accounts, 'Assets:Cash').commodities.EUR.toString(), '-10');
+	assert.equal(accountById(accounts, 'Assets:Etfs').lots.DEMOFUND[0].total_cost_amount.toString(), '50');
 });
 
-test('priced sales allow fees to explain the difference between net cash and gross proceeds', () => {
+test('costed sales include explicit fees when inferring gains', () => {
 	const { statements, accounts } = parseAndBalanceLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Expenses
@@ -285,6 +287,79 @@ test('priced sales allow fees to explain the difference between net cash and gro
 	assert.equal(accountById(accounts, 'Assets:Cash').commodities.EUR.toString(), '-2');
 	assert.equal(accountById(accounts, 'Expenses:Fees').commodities.EUR.toString(), '2');
 	assert.equal(accountById(accounts, 'Income:CapitalGain').commodities.EUR.toString(), '-50');
+});
+
+test('costed sales accept explicit gains and losses and can infer cash or fees', () => {
+	for (const method of ['AVG', 'FIFO']) {
+		for (const [price, cash, gain] of [['@ 30 EUR', '29', '-10'], ['@@ 15 EUR', '14', '5']]) {
+			const prefix = `
+				2000-01-01 open Broker ${method}
+				2000-01-01 open Wallet
+				2000-01-01 open Result
+				2000-01-01 open Fees
+				2000-01-02 "buy"
+					Broker 2 ABC {20 EUR}
+					Wallet -40 EUR
+				2000-01-03 "sell"
+					Broker -1 ABC {} ${price}
+			`;
+			const postings = [['Wallet', cash], ['Result', gain], ['Fees', '1']];
+			const explicit = parseAndBalanceLedger(prefix + postings.map(([id, amount]) => `${id} ${amount} EUR`).join('\n'));
+			assert.equal(accountById(explicit.accounts, 'Result').commodities.EUR.toString(), gain);
+			assert.equal(accountById(explicit.accounts, 'Broker').lots.ABC[0].amount.toString(), '1');
+			assert.equal(accountById(explicit.accounts, 'Broker').lots.ABC[0].total_cost_amount.toString(), '20');
+			assert.ok(explicit.statements.at(-1).entries.every(entry => !entry.inferred));
+
+			for (const [missing, amount] of postings) {
+				const inferred = parseAndBalanceLedger(prefix + postings.map(([id, value]) =>
+					id === missing ? id : `${id} ${value} EUR`
+				).join('\n'));
+				assert.deepEqual(inferred.accounts, explicit.accounts);
+				assert.deepEqual(inferred.statements.at(-1).entries.filter(entry => entry.inferred).map(entry =>
+					[entry.account, entry.amount.toString(), entry.commodity]
+				), [[missing, amount, 'EUR']]);
+			}
+		}
+	}
+});
+
+test('costed sales can split explicit gains across arbitrary accounts', () => {
+	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open Broker
+		2000-01-01 open Wallet
+		2000-01-01 open First
+		2000-01-01 open Second
+		2000-01-02 "buy"
+			Broker 1 ABC {20 EUR}
+			Wallet -20 EUR
+		2000-01-03 "sell"
+			Broker -1 ABC {} @ 30 EUR
+			Wallet 30 EUR
+			First -4 EUR
+			Second -6 EUR
+	`);
+	assert.equal(accountById(accounts, 'Wallet').commodities.EUR.toString(), '10');
+	assert.equal(accountById(accounts, 'First').commodities.EUR.toString(), '-4');
+	assert.equal(accountById(accounts, 'Second').commodities.EUR.toString(), '-6');
+	assert.equal(accountById(accounts, 'Broker').lots.ABC, undefined);
+});
+
+test('costed sales reject any imbalance even when the annotated price matches cash', () => {
+	for (const gain of ['-9', '-9.999999999999999999999']) {
+		const ledger = parseLedger(`
+			2000-01-01 open Broker
+			2000-01-01 open Wallet
+			2000-01-01 open Result
+			2000-01-02 "buy"
+				Broker 1 ABC {20 EUR}
+				Wallet -20 EUR
+			2000-01-03 "sell"
+				Broker -1 ABC {} @ 30 EUR
+				Wallet 30 EUR
+				Result ${gain} EUR
+		`);
+		assertMessage(() => evaluate(ledger), /doesn't balance to 0/);
+	}
 });
 
 test('FIFO sales consume the oldest lots first', () => {

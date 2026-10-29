@@ -164,6 +164,13 @@ Add these transactions to the example above. `ABC` is a fictional security.
 - `price` records a market price. Valuations use available prices, fall back to cost for unpriced
   holdings and report missing conversions.
 
+Postings balance at cost when present, otherwise at price, otherwise in their own
+units. Each commodity must balance exactly. For a costed sale, `@`/`@@` supplies
+valuation information; cash and fees are not checked against that price. Gains and
+losses can be explicit, and any one posting can be left blank for inference.
+For example, changing `Wallet 30 EUR` above to `Wallet 29 EUR` infers `Gains -9 EUR`,
+while the annotated price remains 30 EUR for valuations.
+
 More examples: [tests/test.lentils](tests/test.lentils).
 
 ## Credits and license

@@ -132,6 +132,32 @@ test('total transaction prices become exact market observations', () => {
 	assert.equal(report.closing.toString(), '100');
 });
 
+test('costed sale prices remain market observations independently of cash and gain inference', () => {
+	let previous;
+	for (const gain of ['Gains', 'Gains -9 EUR']) {
+		const ledger = evaluate(parse(`
+			2000-01-01 open Holdings
+			2000-01-01 open Cash
+			2000-01-01 open Gains
+			2000-01-02 "buy"
+				Holdings 2 FUND {20 EUR}
+				Cash -40 EUR
+			2000-01-03 "sell"
+				Holdings -1 FUND {} @ 30 EUR
+				Cash 29 EUR
+				${gain}
+		`));
+		const report = valuation_register(ledger, 'Holdings', 'EUR');
+		assert.equal(report.incoming.toString(), '40');
+		assert.equal(report.outgoing.toString(), '30');
+		assert.equal(report.market.toString(), '20');
+		assert.equal(report.closing.toString(), '30');
+		assert.deepEqual(report.at_cost, []);
+		if (previous) assert.deepEqual(report, previous);
+		previous = report;
+	}
+});
+
 test('a transaction price values every leg of the same transaction', () => {
 	const ledger = evaluate(parse(`
 		2000-01-01 open Holdings
