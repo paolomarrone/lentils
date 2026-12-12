@@ -159,6 +159,7 @@ Add these transactions to the example above. `ABC` is a fictional security.
 - `{20 EUR}` records unit cost; `{{40 EUR}}` would record the total cost of the two shares.
 - `{}` selects existing holdings. The sale above infers a 10 EUR gain; the transfer keeps the original cost.
 - `@` gives a price per unit; `@@` gives a total price. Neither tracks acquisition cost on its own.
+- Express costs and prices in a different commodity from the units being posted.
 - AVG (average cost) is the default; `FIFO` on `open` selects first-in, first-out.
   Use `option "booking_method" "FIFO"` to change the default globally.
 - `price` records a market price. Valuations use available prices, fall back to cost for unpriced

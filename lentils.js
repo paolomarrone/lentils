@@ -1,4 +1,5 @@
 import Big from './big.mjs';
+import { prorate } from './lentils-prices.js';
 
 const DEFAULT_BOOKING_METHOD = 'AVG';
 
@@ -50,7 +51,10 @@ const FIFO_BOOKING = {
 	storeLot(account, lot) {
 		const lots = ensureLotBucket(account, lot.commodity);
 		lots.push(lot);
-		lots.sort((left, right) => left.date - right.date);
+		// Only transfers can bring in lots older than the last acquisition.
+		if (lots.length > 1 && lots[lots.length - 2].date > lot.date) {
+			lots.sort((left, right) => left.date - right.date);
+		}
 	},
 };
 
@@ -62,19 +66,18 @@ function consumeLots(lots, commodity, quantity, line) {
 	const consumed = [];
 	while (quantity.gt(0)) {
 		const lot = lots[0];
-		const amount = lot.amount.lt(quantity) ? lot.amount : quantity;
-		const total = amount.eq(lot.amount)
-			? lot.total_cost_amount
-			: lot.total_cost_amount.times(amount).div(lot.amount);
+		if (lot.amount.lte(quantity)) {
+			consumed.push(lots.shift());
+			quantity = quantity.minus(lot.amount);
+			continue;
+		}
+		const amount = quantity;
+		const total = prorate(lot.total_cost_amount, lot.amount, amount);
 		consumed.push({ ...lot, amount, total_cost_amount: total, cost_amount: total.div(amount) });
 		lot.amount = lot.amount.minus(amount);
 		lot.total_cost_amount = lot.total_cost_amount.minus(total);
-		quantity = quantity.minus(amount);
-		if (lot.amount.eq(0)) {
-			lots.shift();
-		} else {
-			lot.cost_amount = lot.total_cost_amount.div(lot.amount);
-		}
+		lot.cost_amount = lot.total_cost_amount.div(lot.amount);
+		break;
 	}
 	return consumed;
 }
@@ -268,9 +271,21 @@ function parse(input) {
 	};
 }
 
+function commodityDeclarations(statements) {
+	const declarations = new Map();
+	for (const statement of statements) {
+		if (statement.type !== 'commodity') continue;
+		if (declarations.has(statement.commodity)) {
+			throw new Error(`${location(statement)}: duplicated commodity: ${statement.commodity}`);
+		}
+		declarations.set(statement.commodity, statement);
+	}
+	return declarations;
+}
+
 function evaluate(parsed, { before } = {}) {
-	const statements = parsed.statements
-		.filter(statement => !before || statement.date < before);
+	const statements = before ? parsed.statements.filter(statement => statement.date < before) : parsed.statements;
+	commodityDeclarations(statements);
 	const accountsById = buildAccounts(parsed.options, statements);
 	const balanced = balance(statements, accountsById);
 	const ledger = {
@@ -307,8 +322,7 @@ function buildAccounts(options, statements) {
 	const defaultBookingMethod = options.find(option => option.name === 'booking_method')?.value || DEFAULT_BOOKING_METHOD;
 	const accountsById = Object.create(null);
 
-	for (let i = 0; i < statements.length; i++) {
-		const statement = statements[i];
+	for (const statement of statements) {
 		const at = location(statement);
 
 		switch (statement.type) {
@@ -373,10 +387,8 @@ function buildAccounts(options, statements) {
 function balance(statements, accountsById) {
 	const evaluated = [];
 	const weights = new WeakMap();
-	const commodities = new Set();
 
-	for (let i = 0; i < statements.length; i++) {
-		const statement = statements[i];
+	for (const statement of statements) {
 		const at = location(statement);
 		if (statement.type === 'record') {
 			const residuals = Object.create(null);
@@ -384,8 +396,13 @@ function balance(statements, accountsById) {
 			const receivingEntries = [];
 			let balancingEntry;
 
-			for (let e = 0; e < statement.entries.length; e++) {
-				const entry = statement.entries[e];
+			function post(entry) {
+				const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
+				weights.set(entry, value);
+				accumulateAmounts(residuals, value);
+			}
+
+			for (const entry of statement.entries) {
 				if (!entry.commodity) {
 					if (balancingEntry) {
 						throw new Error(`${at}: too many empty entries`);
@@ -399,16 +416,10 @@ function balance(statements, accountsById) {
 					receivingEntries.push(entry);
 					continue;
 				}
-				const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
-				weights.set(entry, value);
-				accumulateAmounts(residuals, value);
+				post(entry);
 			}
 
-			for (const entry of receivingEntries) {
-				const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
-				weights.set(entry, value);
-				accumulateAmounts(residuals, value);
-			}
+			for (const entry of receivingEntries) post(entry);
 			if (Object.values(transfers).some(lots => lots.length)) {
 				throw new Error(`${at}: unmatched transfer; use matching {} postings or an explicit sale price`);
 			}
@@ -431,17 +442,12 @@ function balance(statements, accountsById) {
 					...statement.entries.slice(index + 1),
 				];
 
-				for (const entry of inferred) {
-					const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
-					weights.set(entry, value);
-					accumulateAmounts(residuals, value);
-				}
+				for (const entry of inferred) post(entry);
 			}
 
 			const remaining = Object.entries(residuals)
 				.filter(([, amount]) => !amount.eq(0))
-				.map(([commodity, amount]) => `${amount.toString()} ${commodity}`);
-
+				.map(([commodity, amount]) => `${amount.toFixed()} ${commodity}`);
 			if (remaining.length) {
 				throw new Error(`${at}: doesn't balance to 0 (${remaining.join(', ')})`);
 			}
@@ -451,12 +457,6 @@ function balance(statements, accountsById) {
 		}
 		if (statement.type === 'price' && (statement.amount.lte(0) || statement.base === statement.quote)) {
 			throw new Error(`${at}: prices must be positive and convert distinct commodities`);
-		}
-		if (statement.type === 'commodity') {
-			if (commodities.has(statement.commodity)) {
-				throw new Error(`${at}: duplicated commodity: ${statement.commodity}`);
-			}
-			commodities.add(statement.commodity);
 		}
 
 		if (statement.type === 'balance') {
@@ -483,6 +483,9 @@ function settleEntry(record, entry, account, transfers) {
 	const at = location(record);
 	if ((cost || price) && amount.eq(0)) {
 		throw new Error(`${at}: costed or priced postings require non-zero units`);
+	}
+	if (cost?.commodity === commodity || price?.commodity === commodity) {
+		throw new Error(`${at}: costs and prices must convert distinct commodities`);
 	}
 	if ([cost, price].some(value => value?.total_amount?.lt(0))) {
 		throw new Error(`${at}: costs and prices must be non-negative`);
@@ -567,4 +570,4 @@ function buildAccountInventory(account) {
 	return inventory;
 }
 
-export { parse, evaluate };
+export { parse, evaluate, commodityDeclarations };

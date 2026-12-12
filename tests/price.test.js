@@ -130,6 +130,7 @@ test('ledger declarations and provider values are validated before any network r
 		['2000-01-02 commodity BAD\n  yahoo: ""', /commodities\.lentils:4 BAD: Invalid quote specification/],
 		['2000-01-02 commodity BAD\n  yahoo: "https://example.invalid/quote"', /commodities\.lentils:4 BAD: Invalid Yahoo symbol/],
 		['2000-01-02 commodity BAD\n  ecb: "USD/EUR/GBP"', /commodities\.lentils:4 BAD: Invalid ECB pair/],
+		['2000-01-02 commodity BAD\n  ecb: "USD/USD"', /commodities\.lentils:4 BAD: Invalid ECB pair/],
 		['2000-01-02 commodity FUND', /commodities\.lentils:4: duplicated commodity: FUND/],
 		['2000-01-02 commodity BAD\n  yahoo: "BAD"\n  yahoo: "SECOND"', /commodities\.lentils:6:.*duplicated property/],
 		['not valid', /commodities\.lentils:4:/],
@@ -195,6 +196,7 @@ test('price help is offline; malformed arguments fail before requesting anything
 		[], ['VWCE'], ['VWCE=other/X'], ['VWCE=__proto__/X'], ['VWCE=yahoo/'],
 		['BAD NAME=yahoo/ABC'], ['ABC\n=yahoo/ABC'], ['ABC=yahoo/../etc'],
 		['ABC=yahoo/X?x=1'], ['ABC=yahoo/X/Y'], ['ABC=ecb/USD/EUR/GBP'], ['ABC=ecb/usd'],
+		['ABC=ecb/EUR'], ['ABC=ecb/JPY/JPY'], ['USD=ecb/EUR/USD'],
 		['--unknown'], ['--date'], ['--date', '2026-02-30', 'ABC=yahoo/ABC'],
 		['--date', '2026-1-1', 'ABC=yahoo/ABC'],
 		['--date', '2026-10-16', '--date', '2026-10-15', 'ABC=yahoo/ABC'],
@@ -313,7 +315,7 @@ test('Yahoo refuses malformed responses, invalid prices, missing dates and inval
 		...[0, -1, null, false, '', 'NaN'].map(regularMarketPrice => yahoo({ regularMarketPrice })),
 		yahoo({ regularMarketTime: null }), yahoo({ regularMarketTime: 'broken' }), yahoo({ regularMarketTime: true }),
 		yahoo({ exchangeTimezoneName: undefined }), yahoo({ exchangeTimezoneName: 'invalid/zone' }),
-		yahoo({ currency: null }), yahoo({ currency: 'EUR\nprice' }), yahoo({ currency: 'FUND' }),
+		yahoo({ currency: null }), yahoo({ currency: 42 }), yahoo({ currency: 'EUR\nprice' }), yahoo({ currency: 'FUND' }),
 	]) {
 		const result = await command(['FUND=yahoo/FUND'], body);
 		assert.equal(result.code, 1, body);

@@ -62,6 +62,9 @@ test('load expands nested relative includes once and preserves statement order a
 });
 
 test('load reports include cycles and parse errors with their source file', () => {
+	assert.throws(() => load('file$&.lentils', { readFileSync: () => 'invalid syntax' }),
+		/Parsing error at file\$&\.lentils:1:/);
+
 	fixture({
 		'a.lentils': 'include "b.lentils"',
 		'b.lentils': 'include "a.lentils"',

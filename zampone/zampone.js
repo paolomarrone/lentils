@@ -59,7 +59,9 @@ function load_ledger(file, before) {
 	try {
 		const parsed = load(file);
 		const ledger = evaluate(parsed);
-		return before ? evaluate(parsed, { before }) : ledger;
+		const snapshot = before && parsed.statements.at(-1)?.date >= before
+			? evaluate(parsed, { before }) : ledger;
+		return { ledger, snapshot };
 	} catch (error) {
 		throw new HttpError(422, error.message);
 	}
@@ -181,15 +183,15 @@ function serialize_valuation_register(report) {
 function api_response(file, url) {
 	if (url.pathname === '/api/accounts') {
 		const at = url.searchParams.get('at') ?? '';
-		const ledger = load_ledger(file, parse_day(at, true));
+		const { snapshot } = load_ledger(file, parse_day(at, true));
 		return {
-			file: basename(file), at, commodities: ledger_commodities(ledger),
-			accounts: ledger.accounts.map(serialize_account),
+			file: basename(file), at, commodities: ledger_commodities(snapshot),
+			accounts: snapshot.accounts.map(serialize_account),
 		};
 	}
 	if (url.pathname === '/api/journal') {
 		const range = date_range(url);
-		const ledger = load_ledger(file);
+		const { ledger } = load_ledger(file);
 		const text = (url.searchParams.get('text') ?? '').trim().toLowerCase();
 		const account = url.searchParams.get('account') ?? '';
 		const tag = (url.searchParams.get('tag') ?? '').replace(/^#/, '');
@@ -208,11 +210,13 @@ function api_response(file, url) {
 	if (url.pathname.startsWith('/api/register/')) {
 		const accountId = decodeURIComponent(url.pathname.slice('/api/register/'.length));
 		const range = date_range(url);
-		const ledger = load_ledger(file);
-		const account = ledger.accounts.find(current => current.id === accountId);
-		if (!account) throw new HttpError(404, `Unknown account: ${accountId}`);
+		const { ledger, snapshot } = load_ledger(file, range.toDate);
+		const account = snapshot.accounts.find(current => current.id === accountId);
+		if (!account && !ledger.accounts.some(current => current.id === accountId)) {
+			throw new HttpError(404, `Unknown account: ${accountId}`);
+		}
 		return {
-			file: basename(file), account: serialize_account(account), from: range.from, to: range.to,
+			file: basename(file), account: account ? serialize_account(account) : null, from: range.from, to: range.to,
 			commodities: ledger_commodities(ledger),
 			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
 				source: row.source,
@@ -229,7 +233,7 @@ function api_response(file, url) {
 		const commodity = url.searchParams.get('commodity');
 		if (!commodity) throw new HttpError(400, 'Missing commodity.');
 		const range = date_range(url);
-		const ledger = load_ledger(file);
+		const { ledger } = load_ledger(file);
 		if (!ledger.accounts.some(account => account.id === accountId)) {
 			throw new HttpError(404, `Unknown account: ${accountId}`);
 		}

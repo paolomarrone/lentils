@@ -75,51 +75,52 @@ function valuation_register(ledger, accountId, quote, from, to) {
 	const prices = create_prices();
 	const rows = [];
 	const unavailable = new Set();
-	let opening;
+	let opening, last;
 	let incoming = new Big(0);
 	let outgoing = new Big(0);
 	let market = new Big(0);
 
-	function current(track = false) {
+	function current() {
 		const result = value(holdings, basis, quote, prices);
-		if (track) result.missing.forEach(commodity => unavailable.add(commodity));
-		return result.total;
-	}
-
-	function in_range(statement) {
-		return (!from || statement.date >= from) && (!to || statement.date < to);
+		for (const commodity of result.missing) unavailable.add(commodity);
+		return result;
 	}
 
 	for (const statement of ledger.statements) {
 		if (to && statement.date >= to) break;
+		if (statement.type !== 'record' && statement.type !== 'price') continue;
 		const active = !from || statement.date >= from;
-		if (active && opening === undefined && from) opening = current(true);
-		const before = current(active);
+		if (active && !last) {
+			last = current();
+			opening = last.total;
+		}
 		let flow = new Big(0);
 		let relevant = false;
 
 		if (statement.type === 'price') {
 			set_price(prices, statement.base, statement.quote, statement.amount);
-		} else if (statement.type === 'record') {
+		} else {
 			statement.entries.forEach(entry => observe_entry(prices, entry));
 			for (const entry of statement.entries) {
-				if (entry.account === accountId || entry.account.startsWith(`${accountId}:`)) {
-					relevant = true;
-					const weights = ledger.weights.get(entry);
-					if (!weights) throw new Error('evaluated ledger is missing posting weights');
+				if (entry.account !== accountId && !entry.account.startsWith(`${accountId}:`)) continue;
+				relevant = true;
+				const weights = ledger.weights.get(entry);
+				if (!weights) throw new Error('evaluated ledger is missing posting weights');
+				if (active) {
 					const converted = entry_value(entry, weights, quote, prices);
 					flow = flow.plus(converted.total);
-					if (converted.missing && active) unavailable.add(entry.commodity);
-					add(holdings, entry.commodity, entry.amount);
-					add_basis(basis, entry.commodity, weights);
+					if (converted.missing) unavailable.add(entry.commodity);
 				}
+				add(holdings, entry.commodity, entry.amount);
+				add_basis(basis, entry.commodity, weights);
 			}
-		} else {
-			continue;
+			if (!relevant && !statement.entries.some(entry => entry.price)) continue;
 		}
 
-		const after = current(active);
-		if (!in_range(statement)) continue;
+		if (!active) continue;
+		const before = last.total;
+		last = current();
+		const after = last.total;
 		const priceChange = after.minus(before).minus(flow);
 		if (!flow.eq(0)) {
 			if (flow.gt(0)) incoming = incoming.plus(flow);
@@ -140,11 +141,10 @@ function valuation_register(ledger, accountId, quote, from, to) {
 		}
 	}
 
-	if (opening === undefined) opening = from ? current() : new Big(0);
-	const final = value(holdings, basis, quote, prices);
+	last ??= current();
 	return {
-		opening, incoming, outgoing, market, closing: final.total, rows,
-		missing: final.missing, at_cost: final.at_cost, unavailable: [...unavailable],
+		opening: opening ?? last.total, incoming, outgoing, market, closing: last.total, rows,
+		missing: last.missing, at_cost: last.at_cost, unavailable: [...unavailable],
 	};
 }
 

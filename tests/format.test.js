@@ -130,6 +130,12 @@ test('formatting keeps exact totals when unit costs or prices would lose precisi
 	assert.equal(parsed.price.total_amount.toString(), '101');
 });
 
+test('formatted amounts stay in ledger syntax outside the usual decimal range', () => {
+	const text = '0.00000001 TOKEN {1000000000000000000000 EUR} @ 0.00000002 USD';
+	const parsed = parseLedger(`2000-01-01 "copy"\nAssets ${text}`);
+	assert.equal(format_entry(parsed.statements[0].entries[0]), text);
+});
+
 test('formatting distinguishes conversions, sales, and transfers', () => {
 	const { statements } = parseLedger(`
 		2000-01-01 "annotations"

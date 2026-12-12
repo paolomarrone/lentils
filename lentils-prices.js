@@ -14,7 +14,6 @@ function set_price(prices, base, quote, quoteAmount, baseAmount = new Big(1)) {
 }
 
 function ratio(prices, base, quote) {
-	if (base === quote) return { numerator: new Big(1), denominator: new Big(1) };
 	if (prices[base]?.[quote]) return prices[base][quote];
 	const seen = new Set([base]);
 	const queue = [[base, new Big(1), new Big(1)]];
@@ -33,9 +32,24 @@ function ratio(prices, base, quote) {
 	}
 }
 
-function convert(prices, amount, base, quote) {
-	const current = ratio(prices, base, quote);
-	return current && amount.times(current.numerator).div(current.denominator);
+function prorate(total, units, amount) {
+	if (amount.eq(units)) return total;
+	if (units.eq(1)) return total.times(amount);
+
+	const product = total.times(amount);
+	// Preserve the total's decimal places and at least Big.DP significant
+	// digits when the fraction is too small for ordinary fixed-point division.
+	const places = Math.max(total.c.length - total.e - 1, Big.DP + units.e - product.e);
+	if (places <= Big.DP) return product.div(units);
+	const Decimal = Big();
+	Decimal.DP = places;
+	return new Big(new Decimal(product).div(units));
 }
 
-export { convert, create_prices, set_price };
+function convert(prices, amount, base, quote) {
+	if (base === quote) return amount;
+	const current = ratio(prices, base, quote);
+	return current && prorate(current.numerator, current.denominator, amount);
+}
+
+export { convert, create_prices, set_price, prorate };

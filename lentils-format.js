@@ -56,7 +56,7 @@ function format_valuation(quantity, value, cost) {
 }
 
 function format_amount(amount, commodity) {
-	return `${amount.toString()} ${commodity}`;
+	return `${amount.toFixed()} ${commodity}`;
 }
 
 export { format_account_inventory, format_lot, format_entry };

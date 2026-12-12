@@ -671,7 +671,9 @@ test('explicit plus signs work in quantities, costs, and balance assertions', ()
 
 test('prototype property names work as units and cost commodities', () => {
 	for (const method of ['AVG', 'FIFO']) {
-		for (const commodity of ['constructor', '__proto__', 'toString']) {
+		for (const [commodity, currency] of [
+			['constructor', '__proto__'], ['__proto__', 'toString'], ['toString', 'constructor'],
+		]) {
 			const ledger = parseLedger(`
 				2000-01-01 open Assets
 				2000-01-01 open Equity
@@ -679,20 +681,22 @@ test('prototype property names work as units and cost commodities', () => {
 				2000-01-01 open Assets:Stock ${method}
 				2000-01-01 balance Assets:Stock 0 ${commodity}
 				2000-01-02 "buy"
-					Assets:Stock 2 ${commodity} {10 ${commodity}}
+					Assets:Stock 2 ${commodity} {10 ${currency}}
 					Equity
 				2000-01-03 "sell"
-					Assets:Stock -1 ${commodity} {} @ 15 ${commodity}
-					Assets 15 ${commodity}
+					Assets:Stock -1 ${commodity} {} @ 15 ${currency}
+					Assets 15 ${currency}
 					Income
 				2000-01-04 balance Assets:Stock 1 ${commodity}
 			`);
 
 			for (let i = 0; i < 2; i++) {
 				const evaluated = evaluate(ledger);
-				assert.equal(accountById(evaluated.accounts, 'Assets').rolled.commodities[commodity].toString(), '16');
+				const rolled = accountById(evaluated.accounts, 'Assets').rolled.commodities;
+				assert.equal(rolled[commodity].toString(), '1');
+				assert.equal(rolled[currency].toString(), '15');
 				assert.equal(accountById(evaluated.accounts, 'Assets:Stock').lots[commodity][0].total_cost_amount.toString(), '10');
-				assert.equal(accountById(evaluated.accounts, 'Income').commodities[commodity].toString(), '-5');
+				assert.equal(accountById(evaluated.accounts, 'Income').commodities[currency].toString(), '-5');
 			}
 		}
 	}

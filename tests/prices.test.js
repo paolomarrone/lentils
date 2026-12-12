@@ -32,6 +32,22 @@ test('prices retain exact total-to-units ratios', () => {
 	assert.equal(convert(prices, new Big(100), 'EUR', 'ABC').toString(), '3');
 });
 
+test('a direct unit price preserves all decimal places in the product', () => {
+	const prices = create_prices();
+	set_price(prices, 'ABC', 'EUR', new Big('1e-12'));
+	assert.ok(convert(prices, new Big('1e-12'), 'ABC', 'EUR').eq('1e-24'));
+});
+
+test('a small fraction of a quoted total retains its value in both directions', () => {
+	const prices = create_prices();
+	set_price(prices, 'ABC', 'EUR', new Big('1e-20'), new Big(10));
+	for (const amount of [1, -1, 9]) {
+		const value = convert(prices, new Big(amount), 'ABC', 'EUR');
+		assert.ok(value.eq(new Big('1e-21').times(amount)));
+		assert.ok(convert(prices, value, 'EUR', 'ABC').eq(amount));
+	}
+});
+
 test('price maps handle commodity names that are object properties', () => {
 	const prices = create_prices();
 	set_price(prices, '__proto__', 'constructor', new Big(2));

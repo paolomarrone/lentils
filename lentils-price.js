@@ -3,7 +3,7 @@
 import Big from './big.mjs';
 import { is_main } from './lentils-node.js';
 import { load } from './lentils-load.js';
-import { evaluate } from './lentils.js';
+import { commodityDeclarations } from './lentils.js';
 
 const usage = `Usage: lentils-price [--date YYYY-MM-DD] FILE
        lentils-price [--date YYYY-MM-DD] COMMODITY=SOURCE/SYMBOL ...
@@ -65,7 +65,7 @@ async function yahoo(symbol, date, read) {
 	}
 	// Keep the provider's decimal text rather than round it through a JS Number.
 	const data = JSON.parse(await read(url.href), (key, value, context) =>
-		typeof value === 'number' ? context.source : value);
+		typeof value === 'number' && key !== 'currency' ? context.source : value);
 	if (data.chart?.error) throw new Error(data.chart.error.description || 'Yahoo returned an error');
 	const result = data.chart?.result?.[0];
 	const meta = result?.meta;
@@ -123,31 +123,37 @@ async function ecb(symbol, date, read) {
 
 const sources = new Map([['yahoo', yahoo], ['ecb', ecb]]);
 
-function specification(value) {
-	const match = value.match(/^([^=]+)=([^/]+)\/(.+)$/);
-	if (!match || !commodity.test(match[1])) throw new Error(`Invalid quote specification: ${value}`);
-	const [, base, source, symbol] = match;
+function quote_request(base, source, symbol) {
+	const label = `${base}=${source}/${symbol}`;
+	if (!symbol || !commodity.test(base)) throw new Error(`Invalid quote specification: ${label}`);
 	if (!sources.has(source)) throw new Error(`Unknown source: ${source}`);
 	if (source === 'yahoo' && (!/^[A-Za-z0-9^][A-Za-z0-9.^=_-]*$/.test(symbol) || symbol.length > 100)) {
 		throw new Error(`Invalid Yahoo symbol: ${symbol}`);
 	}
-	if (source === 'ecb' && !/^[A-Z]{3}(?:\/[A-Z]{3})?$/.test(symbol)) throw new Error(`Invalid ECB pair: ${symbol}`);
-	return { base, source, symbol, label: value };
+	if (source === 'ecb') {
+		const [currency, quote = 'EUR'] = symbol.split('/');
+		if (!/^[A-Z]{3}(?:\/[A-Z]{3})?$/.test(symbol) || currency === quote || base === quote) {
+			throw new Error(`Invalid ECB pair: ${symbol}`);
+		}
+	}
+	return { base, source, symbol, label };
+}
+
+function specification(value) {
+	const match = value.match(/^([^=]+)=([^/]+)\/(.+)$/);
+	if (!match) throw new Error(`Invalid quote specification: ${value}`);
+	return quote_request(match[1], match[2], match[3]);
 }
 
 function ledger_requests(file, io) {
-	const parsed = load(file, io);
-	// Validate declarations without requiring transactions to balance first.
-	const { statements } = evaluate({
-		...parsed, statements: parsed.statements.filter(statement => statement.type === 'commodity'),
-	});
+	const { statements } = load(file, io);
 	const requests = [];
-	for (const statement of statements) {
+	for (const statement of commodityDeclarations(statements).values()) {
 		for (const [source, symbol] of Object.entries(statement.properties)) {
 			if (!sources.has(source)) continue;
 			const at = `${statement.source}:${statement.line}`;
 			try {
-				const request = specification(`${statement.commodity}=${source}/${symbol}`);
+				const request = quote_request(statement.commodity, source, symbol);
 				requests.push({ ...request, label: `${at} ${request.label}` });
 			} catch (cause) {
 				throw new Error(`${at} ${statement.commodity}: ${cause.message}`);

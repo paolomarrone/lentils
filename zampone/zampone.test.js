@@ -103,6 +103,20 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 	});
 });
 
+test('register inventory and account status reflect the end of the selected day', async () => {
+	await with_server(async base => {
+		const register = await (await fetch(`${base}/api/register/Assets%3ACash?to=2040-01-03`)).json();
+		assert.deepEqual(register.account.commodities, { EUR: register.rows.at(-1).balance });
+		assert.equal(register.account.inventory, '1000 EUR');
+		assert.ok(register.commodities.includes('USD'));
+		const equity = await (await fetch(`${base}/api/register/Equity%3AOpening?to=2040-01-02`)).json();
+		assert.equal(equity.account.open, true);
+		const early = await (await fetch(`${base}/api/register/Assets?to=2039-12-31`)).json();
+		assert.equal(early.account, null);
+		assert.deepEqual(early.rows, []);
+	});
+});
+
 test('commodity metadata does not change Zampone reports or transaction fields', async () => {
 	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
 	const file = join(directory, 'ledger.lentils');

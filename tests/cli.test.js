@@ -88,6 +88,21 @@ test('CLI runs through an installed-style symlink', () => {
 	}
 });
 
+test('CLI flushes a large register to a pipe before exiting', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'lentils-cli-'));
+	try {
+		const file = join(directory, 'large.lentils');
+		const description = 'x'.repeat(800000);
+		writeFileSync(file, `2000-01-01 open A\n2000-01-01 open B\n2000-01-02 "${description}"\nA 1 EUR\nB\n`);
+		const cli = fileURLToPath(new URL('../lentils-cli.js', import.meta.url));
+		const result = spawnSync(process.execPath, [cli, 'register', file, 'A'], { encoding: 'utf8' });
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(result.stdout.endsWith(`"${description}"\tA\t1 EUR\t1 EUR\n`));
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test('CLI reports file read failures and returns an error code', () => {
 	const errors = [];
 	const failure = new Error('permission denied');

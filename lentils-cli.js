@@ -113,9 +113,9 @@ function print_statements(options, statements, log = console.log) {
 		} else if (st.type == 'close') {
 			log(date, st.type.toUpperCase(), st.account);
 		} else if (st.type == 'balance') {
-			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount.toString());
+			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount.toFixed());
 		} else if (st.type == 'price') {
-			log(date, st.type.toUpperCase(), st.base, st.amount.toString(), st.quote);
+			log(date, st.type.toUpperCase(), st.base, st.amount.toFixed(), st.quote);
 		} else if (st.type == 'commodity') {
 			log(date, st.type.toUpperCase(), st.commodity);
 			for (const [key, value] of Object.entries(st.properties)) {
@@ -148,7 +148,7 @@ function print_register(rows, log) {
 	for (const { date, info, entry, balance } of rows) {
 		log([
 			date.toISOString().slice(0, 19).replace('T', ' '), info, entry.account,
-			format_entry(entry), `${balance.toString()} ${entry.commodity}`,
+			format_entry(entry), `${balance.toFixed()} ${entry.commodity}`,
 		].join('\t'));
 	}
 }

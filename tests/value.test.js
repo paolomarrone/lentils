@@ -99,6 +99,38 @@ test('missing historical prices do not leak into a later range', () => {
 	assert.deepEqual(report.missing, []);
 });
 
+test('a quiet range still reports unpriced opening holdings, regardless of metadata', () => {
+	const input = `2000-01-01 open A
+		2000-01-01 open B
+		2000-01-02 "receive"
+			A 1 TOKEN
+			B
+		2000-01-05 price TOKEN 10 EUR`;
+	for (const extra of ['', '\n2000-01-04 commodity TOKEN']) {
+		const report = valuation_register(evaluate(parse(input + extra)), 'A', 'EUR',
+			new Date('2000-01-03'), new Date('2000-01-05'));
+		assert.deepEqual(report.rows, []);
+		assert.deepEqual(report.missing, ['TOKEN']);
+		assert.deepEqual(report.unavailable, ['TOKEN']);
+	}
+});
+
+test('tiny deposits and quoted purchases do not generate rounding gains or losses', () => {
+	for (const posting of ['0.000000000000000000002 EUR', '2 TOKEN @ 0.000000000000000000001 EUR',
+		'2 TOKEN @@ 0.000000000000000000002 EUR']) {
+		const ledger = evaluate(parse(`
+			2000-01-01 open A
+			2000-01-01 open B
+			2000-01-02 "deposit"
+				A ${posting}
+				B
+		`));
+		const report = valuation_register(ledger, 'A', 'EUR');
+		assert.ok(report.closing.eq('2e-21'));
+		assert.ok(report.market.eq(0));
+	}
+});
+
 test('unpriced holdings retain their exact cost basis without creating market prices', () => {
 	const ledger = evaluate(parse(`
 		2000-01-01 open Holdings

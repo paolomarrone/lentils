@@ -131,6 +131,24 @@ test('splitting a transfer preserves the exact total cost', () => {
 	assert.equal(accountById(accounts, 'Assets:Source').lots.ABC, undefined);
 });
 
+test('a partial transfer cannot round past the cost of the whole lot', () => {
+	const { accounts } = parseAndBalanceLedger(`
+		2000-01-01 open A
+		2000-01-01 open B
+		2000-01-01 open Cash
+		2000-01-02 "buy"
+			A 10 TOKEN {{0.000000000000000000006 EUR}}
+			Cash
+		2000-01-03 "transfer"
+			A -9 TOKEN {}
+			B 9 TOKEN {}
+	`);
+	const remaining = accountById(accounts, 'A').lots.TOKEN[0];
+	const moved = accountById(accounts, 'B').lots.TOKEN[0];
+	assert.ok(remaining.total_cost_amount.eq('6e-22'));
+	assert.ok(moved.total_cost_amount.eq('5.4e-21'));
+});
+
 test('FIFO transfers retain lots with different cost commodities', () => {
 	const { accounts } = parseAndBalanceLedger(`
 		2000-01-01 open Assets
@@ -204,5 +222,17 @@ test('cost and price annotations reject negative values and zero quantities', ()
 	}
 	for (const annotation of ['{10 EUR}', '{{10 EUR}}', '@ 10 EUR', '@@ 10 EUR', '{}']) {
 		assertMessage(() => parseAndBalanceLedger(`${accounts}2000-01-01 "bad"\nAssets 0 ABC ${annotation}\nEquity`), /require non-zero units/);
+	}
+});
+
+test('costs and prices cannot rebalance a commodity against itself', () => {
+	for (const annotation of ['{20 EUR}', '{{20 EUR}}', '@ 20 EUR', '@@ 20 EUR']) {
+		assertMessage(() => parseAndBalanceLedger(`
+			2000-01-01 open A
+			2000-01-01 open B
+			2000-01-02 "bad conversion"
+				A 1 EUR ${annotation}
+				B -20 EUR
+		`), /3: .*distinct commodities/);
 	}
 });

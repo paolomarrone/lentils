@@ -16,26 +16,26 @@ function load(file, io = {}) {
 		return relative(base, path) || basename(path);
 	}
 
-	function expand(path, stack) {
+	function expand(path) {
 		if (active.has(path)) {
-			throw new Error(`Include cycle: ${[...stack, path].map(name).join(' -> ')}`);
+			throw new Error(`Include cycle: ${[...active, path].map(name).join(' -> ')}`);
 		}
 		if (loaded.has(path)) return;
 		active.add(path);
 		loaded.add(path);
-		const source = read(path, 'utf8');
-		for (const [index, text] of source.split('\n').entries()) {
+		const source = name(path);
+		for (const [index, text] of read(path, 'utf8').split('\n').entries()) {
 			const match = include.exec(text);
 			if (match) {
-				expand(resolve(dirname(path), match[1]), [...stack, path]);
+				expand(resolve(dirname(path), match[1]));
 			} else {
-				lines.push({ text, source: name(path), line: index + 1 });
+				lines.push({ text, source, line: index + 1 });
 			}
 		}
 		active.delete(path);
 	}
 
-	expand(root, []);
+	expand(root);
 	let parsed;
 	try {
 		parsed = parse(lines.map(line => line.text).join('\n'));
@@ -44,7 +44,7 @@ function load(file, io = {}) {
 		const origin = match && lines[Number(match[1]) - 1];
 		if (!origin) throw error;
 		throw new Error(error.message.replace(
-			`Parsing error at line ${match[1]}:`, `Parsing error at ${origin.source}:${origin.line}:`
+			match[0], () => `Parsing error at ${origin.source}:${origin.line}:`
 		), { cause: error });
 	}
 	for (const statement of parsed.statements) {
