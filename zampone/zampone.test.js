@@ -113,23 +113,13 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 	});
 });
 
-test('account activity counts a transfer once per parent and links to the last matching record', async () => {
+test('accounts default to the last statement date and respect an explicit date', async () => {
 	await with_server(async base => {
 		const latest = await (await fetch(base + '/api/accounts')).json();
 		assert.equal(latest.asOf, '2040-01-15');
-		assert.equal(latest.accounts.find(account => account.id === 'Assets').transactions, 12);
-
-		const { accounts, asOf } = await (await fetch(base + '/api/accounts?at=2040-01-12')).json();
-		assert.equal(asOf, '2040-01-12');
-		const investments = accounts.find(account => account.id === 'Assets:Investments');
-		const journal = await (await fetch(base + '/api/journal?account=Assets%3AInvestments&to=2040-01-12')).json();
-		assert.equal(investments.transactions, 5);
-		assert.equal(investments.transactions, journal.records.length);
-		const { source, line } = journal.records.at(-1);
-		assert.deepEqual(investments.last, { date: asOf, source, line });
-		const income = accounts.find(account => account.id === 'Income');
-		assert.equal(income.transactions, 0);
-		assert.equal(income.last, null);
+		const later = await (await fetch(base + '/api/accounts?at=2040-01-20')).json();
+		assert.equal(later.asOf, '2040-01-20');
+		assert.deepEqual(later.accounts, latest.accounts);
 	});
 });
 

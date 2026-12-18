@@ -81,12 +81,12 @@ works offline. Keep the server on localhost because it has no authentication.
 
 - **Accounts** shows balances including subaccounts, initially as of the last date in the file.
   Select a name to open its register or an underlined balance to inspect its lots.
-  On wider screens, the transaction count opens the matching journal and the last entry
-  date jumps to that transaction. Transfers within a parent account count once.
+  Use the minus sign beside a parent account to collapse its branch and the plus sign
+  to reopen it. With a mouse, hover over the row to reveal the minus sign.
 - **Register** shows running balances in the original units. The summary and chart use
   the selected reference commodity. Select a description to find the transaction in the journal.
-- **Journal** shows all postings of each matching transaction, with the source file and
-  line next to the date. Account links keep the selected date range.
+- **Journal** shows all postings of each matching transaction. Hover over the date to
+  see its source file and line. Account links keep the selected date range.
 - Filters update automatically. Bookmark the resulting URL to return to the same view.
 - **Gush** mirrors the absolute balance around the center line. Color indicates its sign.
   Incoming and outgoing bars use a square-root scale to keep small movements visible.

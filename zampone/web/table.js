@@ -36,8 +36,7 @@ function table_head(columns, sort) {
 	let selected;
 	let direction = 1;
 	const cells = columns.map(column => {
-		const cell = el('th', { scope: 'col', className: column.className ?? '' });
-		if (column.numeric) cell.classList.add('numeric');
+		const cell = el('th', { scope: 'col', className: column.numeric ? 'numeric' : '' });
 		if (!column.compare) {
 			cell.textContent = column.label;
 			return cell;

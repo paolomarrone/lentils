@@ -78,29 +78,6 @@ function serialize_account(account) {
 	};
 }
 
-function account_list(ledger) {
-	const accounts = ledger.accounts.map(account => ({
-		...serialize_account(account), transactions: 0, last: null,
-	}));
-	const byId = new Map(accounts.map(account => [account.id, account]));
-	for (const record of ledger.statements) {
-		if (record.type !== 'record') continue;
-		// A transfer between siblings counts once for their parent.
-		const seen = new Set();
-		const last = { date: record.date.toISOString().slice(0, 10), source: record.source, line: record.line };
-		for (const entry of record.entries) {
-			let account = byId.get(entry.account);
-			while (account && !seen.has(account)) {
-				seen.add(account);
-				account.transactions++;
-				account.last = last;
-				account = byId.get(account.parent);
-			}
-		}
-	}
-	return accounts;
-}
-
 function serialize_entry(entry) {
 	return {
 		account: entry.account,
@@ -175,7 +152,7 @@ function api_response(file, url) {
 		return {
 			file: basename(file),
 			asOf: at || snapshot.statements.at(-1)?.date.toISOString().slice(0, 10),
-			accounts: account_list(snapshot),
+			accounts: snapshot.accounts.map(serialize_account),
 		};
 	}
 	if (url.pathname === '/api/journal') {

@@ -2,6 +2,8 @@ import { el, empty, date_text, account_link, route_link } from './components.js'
 import { location_for, record_id } from './router.js';
 import { compare_amounts, decimal_column, table_head } from './table.js';
 
+const collapsed = new Set();
+
 function inventory(account, format = value => value) {
 	const amounts = account.balances.map(value => el('span', { className: 'units' }, format(value)));
 	if (!amounts.length) amounts.push('—');
@@ -15,44 +17,54 @@ function inventory(account, format = value => value) {
 function accounts_page(route, { accounts }) {
 	if (!accounts.length) return empty('No accounts.');
 	const children = new Map();
-	for (const account of accounts) {
-		if (!children.has(account.parent)) children.set(account.parent, []);
-		children.get(account.parent).push(account);
+	for (const { id, parent } of accounts) {
+		if (!children.has(parent)) children.set(parent, []);
+		children.get(parent).push(id);
 	}
 	const format = decimal_column(accounts.flatMap(account => account.balances));
 	const body = el('tbody');
+	const rows = new Map();
+	for (const account of accounts) {
+		const { id } = account;
+		const parts = id.split(':');
+		const href = location_for({ view: 'account', accountId: id, to: route.at });
+		const name = el('div', { className: 'account-name' }, route_link(parts.at(-1), href));
+		if (!account.open) name.append(el('span', { className: 'status' }, 'Closed'));
+		if (children.has(id)) {
+			const toggle = el('button', {
+				type: 'button', 'aria-label': 'Subaccounts of ' + id, 'aria-expanded': !collapsed.has(id),
+			});
+			toggle.onclick = () => {
+				if (collapsed.has(id)) collapsed.delete(id);
+				else collapsed.add(id);
+				toggle.setAttribute('aria-expanded', !collapsed.has(id));
+				draw();
+				toggle.focus({ preventScroll: true });
+			};
+			name.append(toggle);
+		}
+		rows.set(id, el('tr', { className: account.parent ? '' : 'root' }, [
+			el('td', { className: 'account', style: `--depth:${parts.length - 1}` }, name),
+			el('td', { className: 'inventory' }, inventory(account, format)),
+		]));
+	}
 
-	function draw(parent, depth) {
-		for (const account of children.get(parent)) {
-			const { id } = account;
-			const href = location_for({ view: 'account', accountId: id, to: route.at });
-			const journal = location_for({ view: 'journal', accountId: id, to: route.at });
-			const name = el('div', { className: 'account-name' }, route_link(id.split(':').at(-1), href));
-			if (children.has(id)) name.classList.add('parent');
-			if (!account.open) name.append(el('span', { className: 'status' }, 'Closed'));
-			body.append(el('tr', { className: depth ? '' : 'root' }, [
-				el('td', { className: 'account', style: `--depth:${depth}` }, name),
-				el('td', { className: 'activity numeric' }, account.transactions
-					? route_link(account.transactions, journal) : '—'),
-				el('td', { className: 'last' }, account.last
-					? route_link(account.last.date, journal + '#' + encodeURIComponent(record_id(account.last))) : '—'),
-				el('td', { className: 'inventory' }, inventory(account, format)),
-			]));
-			if (children.has(id)) draw(id, depth + 1);
+	function draw(parent = null) {
+		if (parent === null) body.replaceChildren();
+		for (const id of children.get(parent)) {
+			body.append(rows.get(id));
+			if (children.has(id) && !collapsed.has(id)) draw(id);
 		}
 	}
 
 	const head = table_head([
-		{ label: 'Account', compare: (a, b) => a.id.localeCompare(b.id, 'en') },
-		{ label: 'Transactions', numeric: true, className: 'activity', compare: (a, b) => a.transactions - b.transactions },
-		{ label: 'Last entry', className: 'last', compare: (a, b) => (a.last?.date ?? '').localeCompare(b.last?.date ?? '') },
+		{ label: 'Account', compare: (a, b) => a.localeCompare(b, 'en') },
 		{ label: 'Balance', numeric: true },
 	], compare => {
 		for (const group of children.values()) group.sort(compare);
-		body.replaceChildren();
-		draw(null, 0);
+		draw();
 	});
-	draw(null, 0);
+	draw();
 	return el('table', { className: 'accounts' }, [head, body]);
 }
 

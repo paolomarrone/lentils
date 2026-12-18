@@ -24,7 +24,7 @@
 	--positive: #008161;
 	--negative: #cf354a;
 	--mono: 'Geist Mono', ui-monospace, monospace;
-	font: 14px/1.45 Geist, system-ui, sans-serif;
+	font: 14px/1.4 Geist, system-ui, sans-serif;
 	background: white;
 	color: var(--ink);
 }
@@ -41,7 +41,7 @@ button { padding: 0; border: 0; background: none; color: inherit; font: inherit;
 header {
 	display: flex;
 	align-items: center;
-	gap: 42px;
+	gap: 36px;
 	border-bottom: 1px solid var(--line);
 }
 .brand {
@@ -52,10 +52,10 @@ header {
 	font-weight: 690;
 	letter-spacing: -.045em;
 }
-nav { display: flex; gap: 26px; }
+nav { display: flex; gap: 22px; }
 nav a {
 	font-weight: 500;
-	padding: 21px 0 17px;
+	padding: 16px 0 14px;
 	color: var(--muted);
 	border-bottom: 2px solid transparent;
 }
@@ -75,12 +75,12 @@ nav a:hover, .brand:hover { text-decoration: none; }
 	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: center;
-	gap: 16px;
-	margin: 30px 0 18px;
+	gap: 12px;
+	margin: 22px 0 12px;
 }
 h1 {
 	margin: 0;
-	font-size: 28px;
+	font-size: 26px;
 	line-height: 1.2;
 	font-weight: 620;
 	letter-spacing: -.035em;
@@ -88,7 +88,7 @@ h1 {
 }
 h1 a { color: var(--muted); font-weight: 450; }
 .period, .range, .selection, .period label { display: flex; align-items: center; }
-.period, .range, .selection { gap: 18px; font-size: 13px; }
+.period, .range, .selection { gap: 14px; font-size: 13px; }
 .period { flex-wrap: wrap; margin-left: auto; }
 .period label { gap: 8px; color: var(--muted); }
 .selection { flex-basis: 100%; }
@@ -98,7 +98,7 @@ input, select {
 	border: 1px solid var(--rule);
 	border-radius: 6px;
 	min-width: 0;
-	height: 34px;
+	height: 32px;
 	padding: 3px 8px;
 	font: inherit;
 	color: var(--ink);
@@ -111,7 +111,7 @@ select { max-width: 260px; }
 .selection select { width: 23%; }
 .clear { color: var(--accent); }
 main[aria-busy="true"] { opacity: .6; }
-.alert, .empty { margin: 0; padding: 20px 10px; }
+.alert, .empty { margin: 0; padding: 16px 12px; }
 .alert { color: var(--negative); }
 .empty { color: var(--muted); }
 
@@ -122,7 +122,7 @@ table {
 	font-variant-numeric: tabular-nums;
 }
 th, td {
-	padding: 9px 14px;
+	padding: 7px 12px;
 	border-bottom: 1px solid var(--line);
 	text-align: left;
 	vertical-align: top;
@@ -145,21 +145,32 @@ tbody tr:hover { background: var(--hover); }
 .sort::after { font-size: 11px; }
 
 .accounts { table-layout: fixed; }
-.accounts th:first-child { width: 38%; }
-.accounts .activity { width: 15%; }
-.accounts .last { width: 21%; padding-left: 6%; }
-.accounts td { padding-block: 8px; vertical-align: middle; }
+.accounts th:first-child { width: 62%; }
+.accounts td { padding-block: 6px; vertical-align: middle; }
 .accounts .root { background: var(--subtle); }
 .accounts .root:hover { background: #edf0f4; }
 .accounts .root .account-name a, .accounts .root .inventory { font-weight: 620; }
-.account { padding-left: calc(14px + min(22vw, var(--depth) * 24px)); }
-.account-name { display: flex; gap: 10px; align-items: center; }
-.account-name.parent a { font-weight: 560; }
-.status { font-size: 12px; color: var(--muted); }
-td.activity, td.last { font-size: 13px; color: var(--muted); }
+.account { padding-left: calc(12px + min(22vw, var(--depth) * 22px)); }
+.account-name { display: flex; align-items: center; }
+.account-name:has(button) a { font-weight: 560; }
+.account-name button {
+	flex: 0 0 32px;
+	height: 32px;
+	margin-block: -6px;
+	outline-offset: -3px;
+	font-size: 18px;
+	color: var(--muted);
+}
+.account-name button::before { content: '+'; }
+.account-name button[aria-expanded=true]::before { content: '−'; }
+.account-name button:hover { color: var(--accent); }
+@media (hover: hover) {
+	tr:not(:hover) .account-name button[aria-expanded=true]:not(:focus-visible)::before { visibility: hidden; }
+}
+.status { margin-left: 8px; font-size: 12px; color: var(--muted); }
 .inventory, .amount, .balance {
 	text-align: right;
-	font: 13px/1.5 var(--mono);
+	font: 13px/1.4 var(--mono);
 }
 .units { display: block; }
 .inventory summary { cursor: pointer; list-style: none; }
@@ -175,7 +186,7 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 	display: flex;
 	justify-content: space-between;
 	gap: 12px;
-	padding: 10px 12px;
+	padding: 8px 12px;
 	border-top: 1px solid var(--rule);
 	background: var(--subtle);
 	overflow-wrap: anywhere;
@@ -194,18 +205,12 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 .suffix { color: var(--muted); font-weight: 400; }
 
 .journal tbody + tbody { border-top: 1px solid var(--line); }
-.journal tbody td { border-bottom: 0; padding-block: 3px; }
-.journal tbody tr:first-child td { padding-top: 10px; }
-.journal tbody tr:last-child td { padding-bottom: 10px; }
+.journal tbody td { border-bottom: 0; padding-block: 2px; }
+.journal tbody tr:first-child td { padding-top: 8px; }
+.journal tbody tr:last-child td { padding-bottom: 8px; }
 .journal tbody:hover { background: var(--hover); }
 .journal tbody tr:hover { background: transparent; }
 .journal .date { width: 18%; }
-.journal .source {
-	display: block;
-	margin-top: 4px;
-	font: 11px var(--mono);
-	white-space: normal;
-}
 .journal .tag { margin-left: 7px; color: var(--accent); font-size: 12px; }
 .journal tbody:target, .journal tbody.selected, .register tr.selected { background: var(--accent-soft); }
 .register tr[tabindex] { cursor: pointer; }
@@ -217,12 +222,12 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 	display: grid;
 	grid-template-columns: repeat(5, minmax(0, 1fr));
 	margin: 0;
-	padding: 12px 0;
+	padding: 10px 0;
 	border-block: 1px solid var(--line);
 }
-.valuation dl div { padding: 2px 12px; }
+.valuation dl div { padding: 0 12px; }
 .valuation dt { color: var(--muted); font-size: 13px; }
-.valuation dd { margin: 4px 0 0; font: 500 16px/1.35 var(--mono); overflow-wrap: anywhere; }
+.valuation dd { margin: 2px 0 0; font: 500 16px/1.35 var(--mono); overflow-wrap: anywhere; }
 .closing dd { font-weight: 650; }
 .incoming dd { color: var(--positive); }
 .outgoing dd { color: var(--negative); }
@@ -265,7 +270,6 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 @media (max-width: 900px) {
 	.decimal { display: inline; white-space: normal; }
 	.description, .posting-account { width: auto; }
-	.accounts .last { padding-left: 3%; }
 }
 @media (max-width: 760px) {
 	body { width: auto; margin: 0 12px 2rem; }
@@ -273,8 +277,8 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 	.brand { font-size: 20px; gap: 5px; }
 	.file { display: none; }
 	nav { margin-left: auto; gap: 16px; }
-	nav a { font-size: 13px; padding-block: 16px 13px; }
-	.filters { gap: 9px; margin: 19px 0 12px; }
+	nav a { font-size: 13px; padding-block: 14px 11px; }
+	.filters { gap: 7px; margin: 14px 0 9px; }
 	h1 { font-size: 22px; }
 	input[type=date] { padding-inline: 3px; }
 	.period, .range, .selection { flex-wrap: wrap; gap: 6px 10px; font-size: 12px; }
@@ -291,13 +295,11 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 	.selection select { width: calc(50% - 5px); max-width: none; }
 	th, td { padding-inline: 5px; }
 	th { font-size: 12px; }
-	.accounts .activity, .accounts .last { display: none; }
-	.accounts th:first-child { width: 54%; }
 	.account { padding-left: calc(5px + min(9vw, var(--depth) * 13px)); }
-	.account-name { flex-wrap: wrap; font-size: 13px; gap: 3px 7px; }
+	.account-name { font-size: 13px; }
 	.inventory, .amount, .balance { font-size: 12px; }
 	.valuation dl { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; }
-	.valuation dl div { padding: 6px 5px; }
+	.valuation dl div { padding: 5px; }
 	.valuation dl div:nth-child(n+4) { border-top: 1px solid var(--line); }
 	.valuation dl div:last-child { grid-column: span 2; }
 	.valuation dd { font-size: 12px; }
@@ -310,13 +312,13 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 		background: white;
 		border-block: 1px solid var(--line);
 	}
-	.register th, .journal th { padding: 8px 5px; border: 0; box-shadow: none; }
+	.register th, .journal th { border: 0; box-shadow: none; }
 	.journal th:not(:has(button)) { display: none; }
 	.register tbody tr, .journal tbody tr {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		gap: 3px 10px;
-		padding: 9px 5px;
+		gap: 2px 8px;
+		padding: 7px 5px;
 	}
 	.register td, .journal td { padding: 0; border: 0; }
 	.register tbody tr { border-bottom: 1px solid var(--line); }
@@ -326,15 +328,13 @@ td.activity, td.last { font-size: 13px; color: var(--muted); }
 	.register .amount { grid-area: 1 / 2 / 3; }
 	.register .balance { grid-column: 2; font-size: 11px; color: var(--muted); }
 	.balance::before { content: 'Bal. '; }
-	.journal tbody tr { padding: 3px 5px; }
-	.journal tbody tr:first-child { padding-top: 10px; }
-	.journal tbody tr:last-child { padding-bottom: 10px; }
+	.journal tbody tr { padding-block: 2px; }
+	.journal tbody tr:first-child { padding-top: 8px; }
+	.journal tbody tr:last-child { padding-bottom: 8px; }
 	.journal .date, .journal .description { grid-column: 1 / -1; width: auto; }
-	.journal .date { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
-	.journal .source { margin: 0; }
 	.journal tbody tr:first-child td { padding-top: 0; }
 	.journal tbody tr:last-child td { padding-bottom: 0; }
-	.journal .description { margin-bottom: 4px; font-weight: 550; }
+	.journal .description { margin-bottom: 2px; font-weight: 550; }
 	.journal .posting-account { font-size: 12px; }
 }
 @media (max-width: 360px) {
