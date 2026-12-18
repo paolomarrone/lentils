@@ -10,8 +10,6 @@ function evaluateLedger(input, options) {
 	return evaluate(parseLedger(input), options);
 }
 
-const parseAndBalanceLedger = evaluateLedger;
-
 function accountById(accounts, id) {
 	const account = accounts.find(account => account.id == id);
 	assert.ok(account, `missing account: ${id}`);
@@ -25,4 +23,4 @@ function assertMessage(fn, pattern) {
 	});
 }
 
-export { parseLedger, evaluateLedger, parseAndBalanceLedger, accountById, assertMessage };
+export { parseLedger, evaluateLedger, accountById, assertMessage };

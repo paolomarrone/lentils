@@ -1,30 +1,14 @@
-function format_account_inventory(account) {
+function inventory_lines({ commodities, lots }) {
 	const rendered = [];
-	const balance_commodities = Object.keys(account.commodities ?? {}).sort();
-
-	for (let i = 0; i < balance_commodities.length; i++) {
-		const commodity = balance_commodities[i];
-		const amount = (account.lots?.[commodity] ?? []).reduce(
-			(remaining, lot) => remaining.minus(lot.amount), account.commodities[commodity]
-		);
-		if (amount.eq(0)) {
-			continue;
-		}
-
-		rendered.push(format_amount(amount, commodity));
+	for (const commodity of Object.keys(commodities).sort()) {
+		let uncosted = commodities[commodity];
+		for (const lot of lots[commodity] ?? []) uncosted = uncosted.minus(lot.amount);
+		if (!uncosted.eq(0)) rendered.push(format_amount(uncosted, commodity));
 	}
-
-	const commodities = Object.keys(account.lots ?? {}).sort();
-
-	for (let i = 0; i < commodities.length; i++) {
-		const lots = account.lots[commodities[i]];
-
-		for (let l = 0; l < lots.length; l++) {
-			rendered.push(format_lot(lots[l]));
-		}
+	for (const commodity of Object.keys(lots).sort()) {
+		for (const lot of lots[commodity]) rendered.push(format_lot(lot));
 	}
-
-	return rendered.join(' | ');
+	return rendered;
 }
 
 function format_lot(lot) {
@@ -59,4 +43,4 @@ function format_amount(amount, commodity) {
 	return `${amount.toFixed()} ${commodity}`;
 }
 
-export { format_account_inventory, format_lot, format_entry };
+export { inventory_lines, format_entry };

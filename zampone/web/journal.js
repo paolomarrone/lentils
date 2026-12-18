@@ -42,7 +42,7 @@ function controls(route, payload) {
 }
 
 function record_rows(record, route, amount) {
-	const entries = record.entries.length ? record.entries : [{ account: '', display: '' }];
+	const { entries } = record;
 	return entries.map((entry, index) => {
 		const cells = [];
 		if (index === 0) {
@@ -50,7 +50,7 @@ function record_rows(record, route, amount) {
 				el('td', { className: 'date', rowspan: entries.length }, date_text(record.date)),
 				el('td', { className: 'description', rowspan: entries.length }, [
 					el('details', {}, [
-						el('summary', {}, record.description || '(No description)'),
+						el('summary', {}, record.description),
 						el('code', { className: 'source', title: 'Source' }, `${record.source}:${record.line}`),
 					]),
 					...record.tags.map(tag => route_link(tag, router.href({ ...route, tag }), 'tag')),
@@ -58,9 +58,8 @@ function record_rows(record, route, amount) {
 			);
 		}
 		cells.push(
-			el('td', { className: 'posting-account' }, entry.account
-				? route_link(entry.account, router.href({ view: 'account', accountId: entry.account }))
-				: ''),
+			el('td', { className: 'posting-account' },
+				route_link(entry.account, router.href({ view: 'account', accountId: entry.account }))),
 			el('td', { className: 'amount' }, amount(entry.display))
 		);
 		return el('tr', { className: entry.inferred ? 'inferred' : '' }, cells);

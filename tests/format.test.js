@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { format_account_inventory, format_entry } from '../lentils-format.js';
-import { parseLedger, parseAndBalanceLedger, accountById } from './helpers.js';
+import { inventory_lines, format_entry } from '../lentils-format.js';
+import { parseLedger, evaluateLedger, accountById } from './helpers.js';
 
 test('formatters print normalized unit costs and dated lots', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
@@ -18,11 +18,11 @@ test('formatters print normalized unit costs and dated lots', () => {
 	const record = statements.find(statement => statement.type === 'record');
 
 	assert.equal(format_entry(record.entries[0]), '10 DEMOFUND {30 EUR}');
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets:Etfs')), '10 DEMOFUND {30 EUR} (2001-04-01)');
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets:Etfs').rolled), ['10 DEMOFUND {30 EUR} (2001-04-01)']);
 });
 
 test('formatters print explicit unit costs', () => {
-	const { statements } = parseAndBalanceLedger(`
+	const { statements } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
@@ -37,8 +37,8 @@ test('formatters print explicit unit costs', () => {
 	assert.equal(format_entry(record.entries[0]), '10 DEMOFUND {30 EUR}');
 });
 
-test('account inventory prints cash balances alongside lots', () => {
-	const { accounts } = parseAndBalanceLedger(`
+test('inventory lines include cash and lots for individual accounts and their parent', () => {
+	const { accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Broker
@@ -52,27 +52,10 @@ test('account inventory prints cash balances alongside lots', () => {
 		Assets:Cash -300 EUR
 	`);
 
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets:Cash')), '200 EUR');
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets:Broker')), '-500 EUR | 10 DEMOFUND {30 EUR} (2001-04-02)');
-});
-
-test('rolled-up account inventory includes descendant balances and lots', () => {
-	const { accounts } = parseAndBalanceLedger(`
-	2000-01-01 open Assets
-	2000-01-01 open Assets:Cash
-	2000-01-01 open Assets:Broker
-
-	2001-04-01 "seed"
-		Assets:Cash 500 EUR
-		Assets:Broker -500 EUR
-
-	2001-04-02 "buy etf"
-		Assets:Broker 10 DEMOFUND {{300.00 EUR}}
-		Assets:Cash -300 EUR
-	`);
-
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets').rolled), '-300 EUR | 10 DEMOFUND {30 EUR} (2001-04-02)');
-	assert.equal(accountById(accounts, 'Assets:Cash').rolled, undefined);
+	const lot = '10 DEMOFUND {30 EUR} (2001-04-02)';
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets:Cash').rolled), ['200 EUR']);
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets:Broker').rolled), ['-500 EUR', lot]);
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets').rolled), ['-300 EUR', lot]);
 	assert.deepEqual(
 		accountById(accounts, 'Assets').children.map(account => account.id).sort(),
 		['Assets:Broker', 'Assets:Cash']
@@ -80,7 +63,7 @@ test('rolled-up account inventory includes descendant balances and lots', () => 
 });
 
 test('rolled-up inventories are updated for every root touched by a record', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
@@ -91,12 +74,12 @@ test('rolled-up inventories are updated for every root touched by a record', () 
 		Assets:Cash 100 EUR
 	`);
 
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets').rolled), '100 EUR');
-	assert.equal(format_account_inventory(accountById(accounts, 'Income').rolled), '-100 EUR');
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets').rolled), ['100 EUR']);
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Income').rolled), ['-100 EUR']);
 });
 
 test('inventories retain unpriced units alongside lots of the same commodity', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 open Assets:Stock
@@ -109,12 +92,13 @@ test('inventories retain unpriced units alongside lots of the same commodity', (
 			Equity -20 EUR
 	`);
 
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets:Stock')), '5 ABC | 10 ABC {2 EUR} (2000-01-03)');
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets').rolled), '3 ABC | 10 ABC {2 EUR} (2000-01-03)');
+	const lot = '10 ABC {2 EUR} (2000-01-03)';
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets:Stock').rolled), ['5 ABC', lot]);
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets').rolled), ['3 ABC', lot]);
 });
 
 test('formatting keeps exact totals when unit costs or prices would lose precision', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 "buy"
@@ -124,7 +108,7 @@ test('formatting keeps exact totals when unit costs or prices would lose precisi
 	const record = statements.find(statement => statement.type === 'record');
 	const rendered = format_entry(record.entries[0]);
 	assert.equal(rendered, '3 ABC {{100 EUR}} @@ 101 EUR');
-	assert.equal(format_account_inventory(accountById(accounts, 'Assets')), '3 ABC {{100 EUR}} (2000-01-01)');
+	assert.deepEqual(inventory_lines(accountById(accounts, 'Assets').rolled), ['3 ABC {{100 EUR}} (2000-01-01)']);
 	const parsed = parseLedger(`2000-01-01 "copy"\nAssets ${rendered}`).statements[0].entries[0];
 	assert.equal(parsed.cost.total_amount.toString(), '100');
 	assert.equal(parsed.price.total_amount.toString(), '101');

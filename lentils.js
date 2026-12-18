@@ -7,49 +7,42 @@ function location(statement) {
 	return statement.source ? `${statement.source}:${statement.line}` : statement.line;
 }
 
-function ensureLotBucket(account, commodity) {
-	account.lots[commodity] ??= [];
-	return account.lots[commodity];
+function parseDay(value, next = false) {
+	const iso = `${value}T00:00:00.000Z`;
+	const date = new Date(iso);
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isNaN(date) || date.toISOString() !== iso) {
+		throw new Error(`Invalid date: ${value}`);
+	}
+	if (next) date.setUTCDate(date.getUTCDate() + 1);
+	return date;
 }
 
-const AVG_BOOKING = {
-	storeLot(account, lot, line) {
-		const lots = ensureLotBucket(account, lot.commodity);
+function includesAccount(parent, id) {
+	return id === parent || id.startsWith(`${parent}:`);
+}
 
-		if (!lots.length) {
-			lots.push(lot);
-			return;
-		}
-
-		if (lots.length !== 1) {
-			throw new Error(`${line}: AVG accounts must keep a single lot per commodity`);
-		}
-
-		const current = lots[0];
-		if (current.cost_commodity !== lot.cost_commodity) {
-			throw new Error(`${line}: cannot average ${lot.commodity} lots priced in different commodities`);
-		}
-
-		const totalAmount = current.amount.plus(lot.amount);
-		const totalCost = current.total_cost_amount.plus(lot.total_cost_amount);
-
-		current.amount = totalAmount;
-		current.total_cost_amount = totalCost;
-		current.cost_amount = totalCost.div(totalAmount);
-		current.date = new Date(Math.max(current.date, lot.date));
-	},
-};
-
-const FIFO_BOOKING = {
-	storeLot(account, lot) {
-		const lots = ensureLotBucket(account, lot.commodity);
+function storeLot(account, lot, at) {
+	const lots = account.lots[lot.commodity] ??= [];
+	if (account.booking_method === 'FIFO' || !lots.length) {
+		const last = lots[lots.length - 1];
 		lots.push(lot);
 		// Only transfers can bring in lots older than the last acquisition.
-		if (lots.length > 1 && lots[lots.length - 2].date > lot.date) {
+		if (last && last.date > lot.date) {
 			lots.sort((left, right) => left.date - right.date);
 		}
-	},
-};
+		return;
+	}
+
+	// AVG keeps a single lot per commodity.
+	const current = lots[0];
+	if (current.cost_commodity !== lot.cost_commodity) {
+		throw new Error(`${at}: cannot average ${lot.commodity} lots priced in different commodities`);
+	}
+	current.amount = current.amount.plus(lot.amount);
+	current.total_cost_amount = current.total_cost_amount.plus(lot.total_cost_amount);
+	current.cost_amount = current.total_cost_amount.div(current.amount);
+	current.date = new Date(Math.max(current.date, lot.date));
+}
 
 function splitLot(lot, amount) {
 	const { amount: units, total_cost_amount: total } = lot;
@@ -78,11 +71,6 @@ function consumeLots(lots, commodity, quantity, line) {
 	}
 	return consumed;
 }
-
-const BOOKING_METHODS = {
-	AVG: AVG_BOOKING,
-	FIFO: FIFO_BOOKING,
-};
 
 const grammar = (() => {
 	const date       = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:\d\d(?::\d\d)?)?/.source;
@@ -127,13 +115,16 @@ function parseValuation(quantity, number, commodity, total) {
 }
 
 function parse(input) {
+	return parseLines(input.split('\n').map((text, index) => ({ text, line: index + 1 })));
+}
+
+function parseLines(lines) {
 	const options = [];
 	const statements = [];
 
 	let statement;
-	const lines = input.split('\n');
-	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i].trim();
+	for (const origin of lines) {
+		const line = origin.text.trim();
 
 		try {
 			if (line === '' || line[0] === ';') {
@@ -245,7 +236,7 @@ function parse(input) {
 				throw new Error('invalid line');
 			}
 
-			statement.line = i + 1;
+			statement.line = origin.line;
 			if (groups.date) {
 				const [day, time = '00:00:00'] = groups.date.split(/\s+/);
 				const iso = `${day}T${time.padEnd(8, ':00')}.000Z`;
@@ -254,13 +245,16 @@ function parse(input) {
 					throw new Error('Invalid date');
 				}
 			}
+			if (origin.source) statement.source = origin.source;
 			statements.push(statement);
 		} catch (error) {
-			throw new Error(`Parsing error at line ${i + 1}: ${line}. ${error}`);
+			const at = origin.source ? location(origin) : `line ${origin.line}`;
+			throw new Error(`Parsing error at ${at}: ${line}. ${error}`);
 		}
 	}
 
-	statements.sort((left, right) => left.date - right.date || left.line - right.line);
+	// A stable sort keeps include order at equal times, even across files.
+	statements.sort((left, right) => left.date - right.date);
 
 	return {
 		statements,
@@ -285,27 +279,21 @@ function evaluate(parsed, { before } = {}) {
 	commodityDeclarations(statements);
 	const accountsById = buildAccounts(parsed.options, statements);
 	const balanced = balance(statements, accountsById);
-	const ledger = {
-		statements: balanced.statements,
-		weights: balanced.weights,
-		accounts: Object.values(accountsById),
-		options: parsed.options,
-	};
-
-	recomputeRollups(ledger.accounts);
-	return ledger;
+	const accounts = Object.values(accountsById);
+	for (const account of accounts) {
+		if (!account.parent) rollUp(account);
+	}
+	return { statements: balanced, accounts, options: parsed.options };
 }
 
 function createAccount(id, bookingMethod, parent) {
-	const booking = BOOKING_METHODS[bookingMethod];
-	if (!booking) {
+	if (bookingMethod !== 'AVG' && bookingMethod !== 'FIFO') {
 		throw new Error(`unsupported booking method: ${bookingMethod}`);
 	}
 
 	return {
 		id,
 		booking_method: bookingMethod,
-		booking,
 		parent,
 		children: [],
 		open: true,
@@ -367,13 +355,11 @@ function buildAccounts(options, statements) {
 			break;
 		}
 		case 'record':
-			statement.entries.forEach(entry => {
-				const account = accountsById[entry.account];
-
-				if (!account?.open) {
+			for (const entry of statement.entries) {
+				if (!accountsById[entry.account]?.open) {
 					throw new Error(`${at}: account not open: ${entry.account}`);
 				}
-			});
+			}
 			break;
 		}
 	}
@@ -383,32 +369,29 @@ function buildAccounts(options, statements) {
 
 function balance(statements, accountsById) {
 	const evaluated = [];
-	const weights = new WeakMap();
 
 	for (const statement of statements) {
 		const at = location(statement);
 		if (statement.type === 'record') {
+			const entries = statement.entries.map(entry => ({ ...entry }));
 			const residuals = Object.create(null);
 			const transfers = Object.create(null);
 			const receivingEntries = [];
-			let balancingEntry;
+			let blank;
 
 			function post(entry) {
-				const value = settleEntry(statement, entry, accountsById[entry.account], transfers);
-				weights.set(entry, value);
-				accumulateAmounts(residuals, value);
+				entry.weights = settleEntry(statement, entry, accountsById[entry.account], transfers);
+				accumulateAmounts(residuals, entry.weights);
 			}
 
-			for (const entry of statement.entries) {
+			for (const entry of entries) {
 				if (!entry.commodity) {
-					if (balancingEntry) {
-						throw new Error(`${at}: too many empty entries`);
-					}
-
-					balancingEntry = entry;
+					if (blank) throw new Error(`${at}: too many empty entries`);
+					blank = entry;
 					continue;
 				}
 
+				// A receiving posting can precede the lots it draws from.
 				if (entry.cost && !entry.cost.commodity && entry.amount.gt(0)) {
 					receivingEntries.push(entry);
 					continue;
@@ -421,24 +404,17 @@ function balance(statements, accountsById) {
 				throw new Error(`${at}: unmatched transfer; use matching {} postings or an explicit sale price`);
 			}
 
-			let entries = statement.entries;
-			if (balancingEntry) {
+			if (blank) {
 				const inferred = Object.entries(residuals)
 					.filter(([, amount]) => !amount.eq(0))
 					.map(([commodity, amount]) => ({
-						account: balancingEntry.account,
+						account: blank.account,
 						amount: amount.times(-1),
 						commodity,
 						inferred: true,
 					}));
 
-				const index = statement.entries.indexOf(balancingEntry);
-				entries = [
-					...statement.entries.slice(0, index),
-					...inferred,
-					...statement.entries.slice(index + 1),
-				];
-
+				entries.splice(entries.indexOf(blank), 1, ...inferred);
 				for (const entry of inferred) post(entry);
 			}
 
@@ -451,7 +427,7 @@ function balance(statements, accountsById) {
 				throw new Error(`${at}: doesn't balance to 0 (${remaining.join(', ')})`);
 			}
 
-			evaluated.push(entries === statement.entries ? statement : { ...statement, entries });
+			evaluated.push({ ...statement, entries });
 			continue;
 		}
 		if (statement.type === 'price' && (statement.amount.lte(0) || statement.base === statement.quote)) {
@@ -467,7 +443,7 @@ function balance(statements, accountsById) {
 		evaluated.push(statement);
 	}
 
-	return { statements: evaluated, weights };
+	return evaluated;
 }
 
 function accountBalance(account, commodity) {
@@ -511,7 +487,7 @@ function settleEntry(record, entry, account, transfers) {
 		}
 
 		for (const lot of lots) {
-			if (amount.gt(0)) account.booking.storeLot(account, lot, at);
+			if (amount.gt(0)) storeLot(account, lot, at);
 			addAmount(weights, lot.cost_commodity, lot.total_cost_amount.times(amount.lt(0) ? -1 : 1));
 		}
 	} else {
@@ -534,40 +510,25 @@ function addAmount(target, commodity, amount) {
 }
 
 function accumulateAmounts(target, source) {
-	Object.entries(source).forEach(([commodity, amount]) => {
+	for (const [commodity, amount] of Object.entries(source)) {
 		addAmount(target, commodity, amount);
-	});
+	}
 }
 
-function recomputeRollups(accounts) {
-	accounts
-		.filter(account => !account.parent)
-		.forEach(buildAccountInventory);
+function rollUp(account) {
+	const commodities = Object.create(null);
+	const lots = Object.create(null);
+	const children = account.children.map(rollUp);
+	for (const source of [account, ...children]) {
+		accumulateAmounts(commodities, source.commodities);
+		for (const [commodity, items] of Object.entries(source.lots)) {
+			const target = lots[commodity] ??= [];
+			for (const lot of items) target.push(lot);
+		}
+	}
+	account.rolled = { commodities, lots };
+	return account.rolled;
 }
 
-function buildAccountInventory(account) {
-	const inventory = {
-		commodities: Object.create(null),
-		lots: Object.create(null),
-	};
-
-	accumulateAmounts(inventory.commodities, account.commodities);
-	Object.entries(account.lots).forEach(([commodity, lots]) => {
-		inventory.lots[commodity] = [...lots];
-	});
-
-	account.children.forEach(child => {
-		const childInventory = buildAccountInventory(child);
-		accumulateAmounts(inventory.commodities, childInventory.commodities);
-
-		Object.entries(childInventory.lots).forEach(([commodity, lots]) => {
-			inventory.lots[commodity] ??= [];
-			inventory.lots[commodity].push(...lots);
-		});
-	});
-
-	account.rolled = account.children.length ? inventory : undefined;
-	return inventory;
-}
-
-export { parse, evaluate, commodityDeclarations };
+export { parse, parseLines, evaluate, commodityDeclarations, parseDay,
+	includesAccount, addAmount, accumulateAmounts };

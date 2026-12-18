@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { evaluate } from '../lentils.js';
-import { parseLedger, parseAndBalanceLedger, accountById, assertMessage } from './helpers.js';
+import { parseLedger, evaluateLedger, accountById, assertMessage } from './helpers.js';
 
 test('commodity metadata survives evaluation without changing accounting or requiring declarations', () => {
 	const parsed = parseLedger(`
@@ -41,7 +41,7 @@ test('evaluate rejects repeated commodity declarations, without affecting syntax
 });
 
 test('fills a missing posting from the transaction residual', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
@@ -62,7 +62,7 @@ test('fills a missing posting from the transaction residual', () => {
 });
 
 test('fills a missing posting with one balancing leg per residual commodity', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Equity
 	2000-01-01 open Assets:Cash
@@ -105,16 +105,24 @@ test('evaluate is repeatable and does not mutate the parsed ledger', () => {
 		Income:CapitalGain
 	`);
 
+	for (const statement of parsed.statements) {
+		for (const entry of statement.entries ?? []) Object.freeze(entry);
+	}
 	const first = evaluate(parsed);
 	const second = evaluate(parsed);
 
 	for (const ledger of [first, second]) {
+		assert.ok(ledger.statements.at(-2).entries[0].weights.EUR.eq(100));
+		assert.deepEqual(ledger.statements.at(-1).entries.map(entry => entry.weights.EUR.toString()),
+			['-50', '80', '-30']);
 		assert.equal(accountById(ledger.accounts, 'Assets:Cash').commodities.EUR.toString(), '-20');
 		assert.equal(accountById(ledger.accounts, 'Income:CapitalGain').commodities.EUR.toString(), '-30');
 		assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND.length, 1);
 		assert.equal(accountById(ledger.accounts, 'Assets:Etfs').lots.DEMOFUND[0].amount.toString(), '5');
 	}
 	assert.notEqual(first.accounts[0], second.accounts[0]);
+	assert.notEqual(first.statements.at(-1).entries[0], second.statements.at(-1).entries[0]);
+	assert.equal(parsed.statements.at(-1).entries[0].weights, undefined);
 	assert.equal(first.statements.at(-1).entries.at(-1).account, 'Income:CapitalGain');
 	assert.equal(first.statements.at(-1).entries.at(-1).inferred, true);
 	assert.equal(parsed.statements.at(-1).entries.at(-1).amount, undefined);
@@ -123,7 +131,7 @@ test('evaluate is repeatable and does not mutate the parsed ledger', () => {
 });
 
 test('AVG buys merge into one lot with an updated weighted price', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs AVG
@@ -144,7 +152,7 @@ test('AVG buys merge into one lot with an updated weighted price', () => {
 });
 
 test('unit costs on buys balance using their implied total cost', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Etfs
@@ -160,7 +168,7 @@ test('unit costs on buys balance using their implied total cost', () => {
 });
 
 test('total costs on buys keep the exact transaction total', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Assets:Cash
 	2000-01-01 open Assets:Bonds FIFO
@@ -177,7 +185,7 @@ test('total costs on buys keep the exact transaction total', () => {
 });
 
 test('AVG sales infer gains into any blank posting account and keep one aggregate lot', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Results
 	2000-01-01 open Assets:Cash
@@ -212,7 +220,7 @@ test('AVG sales infer gains into any blank posting account and keep one aggregat
 });
 
 test('unit prices on sales are accepted and still infer gains from cost basis', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
@@ -238,7 +246,7 @@ test('unit prices on sales are accepted and still infer gains from cost basis', 
 });
 
 test('costed sales balance independently of their annotated price', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
@@ -261,7 +269,7 @@ test('costed sales balance independently of their annotated price', () => {
 });
 
 test('costed sales include explicit fees when inferring gains', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Expenses
 	2000-01-01 open Income
@@ -304,14 +312,14 @@ test('costed sales accept explicit gains and losses and can infer cash or fees',
 					Broker -1 ABC {} ${price}
 			`;
 			const postings = [['Wallet', cash], ['Result', gain], ['Fees', '1']];
-			const explicit = parseAndBalanceLedger(prefix + postings.map(([id, amount]) => `${id} ${amount} EUR`).join('\n'));
+			const explicit = evaluateLedger(prefix + postings.map(([id, amount]) => `${id} ${amount} EUR`).join('\n'));
 			assert.equal(accountById(explicit.accounts, 'Result').commodities.EUR.toString(), gain);
 			assert.equal(accountById(explicit.accounts, 'Broker').lots.ABC[0].amount.toString(), '1');
 			assert.equal(accountById(explicit.accounts, 'Broker').lots.ABC[0].total_cost_amount.toString(), '20');
 			assert.ok(explicit.statements.at(-1).entries.every(entry => !entry.inferred));
 
 			for (const [missing, amount] of postings) {
-				const inferred = parseAndBalanceLedger(prefix + postings.map(([id, value]) =>
+				const inferred = evaluateLedger(prefix + postings.map(([id, value]) =>
 					id === missing ? id : `${id} ${value} EUR`
 				).join('\n'));
 				assert.deepEqual(inferred.accounts, explicit.accounts);
@@ -324,7 +332,7 @@ test('costed sales accept explicit gains and losses and can infer cash or fees',
 });
 
 test('costed sales can split explicit gains across arbitrary accounts', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Broker
 		2000-01-01 open Wallet
 		2000-01-01 open First
@@ -363,7 +371,7 @@ test('costed sales reject any imbalance even when the annotated price matches ca
 });
 
 test('FIFO sales consume the oldest lots first', () => {
-	const { statements, accounts } = parseAndBalanceLedger(`
+	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets
 	2000-01-01 open Income
 	2000-01-01 open Assets:Cash
@@ -451,7 +459,7 @@ test('balance rejects mismatched balance assertions', () => {
 });
 
 test('parent assertions sum direct postings and descendants by commodity', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 open Assets:Bank
@@ -661,7 +669,7 @@ test('reopened accounts retain balances and lots across repeated calculations', 
 });
 
 test('explicit plus signs work in quantities, costs, and balance assertions', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 "buy at unit price"

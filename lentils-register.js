@@ -1,4 +1,4 @@
-import Big from './big.mjs';
+import { addAmount, includesAccount } from './lentils.js';
 
 // Build a register from an evaluated ledger.
 function register({ accounts, statements }, accountId, from, to) {
@@ -12,8 +12,8 @@ function register({ accounts, statements }, accountId, from, to) {
 		if (to && statement.date >= to) break;
 		if (statement.type !== 'record') continue;
 		for (const entry of statement.entries) {
-			if (entry.account !== accountId && !entry.account.startsWith(`${accountId}:`)) continue;
-			totals[entry.commodity] = (totals[entry.commodity] ?? new Big(0)).plus(entry.amount);
+			if (!includesAccount(accountId, entry.account)) continue;
+			addAmount(totals, entry.commodity, entry.amount);
 			if (from && statement.date < from) continue;
 			rows.push({
 				source: statement.source,

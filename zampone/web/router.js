@@ -21,13 +21,6 @@ function parse_location({ pathname, search }) {
 			from: query.get('from') ?? '', to: query.get('to') ?? '',
 		};
 	}
-	if (parts[0] === 'analysis') {
-		if (!query.get('account')) return { view: 'accounts', at: query.get('to') ?? '', normalize: true };
-		return {
-			view: 'account', accountId: query.get('account'), commodity: query.get('commodity') ?? '',
-			from: query.get('from') ?? '', to: query.get('to') ?? '', normalize: true,
-		};
-	}
 	return { view: 'accounts', at: query.get('at') ?? '', normalize: pathname !== '/accounts' };
 }
 

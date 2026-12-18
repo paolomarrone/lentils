@@ -1,6 +1,6 @@
 import { read_text, basename, dirname, relative, resolve } from './lentils-runtime.js';
 
-import { parse } from './lentils.js';
+import { parseLines } from './lentils.js';
 
 const include = /^\s*include\s+"([^"]+)"\s*(?:;.*)?$/;
 
@@ -36,23 +36,7 @@ function load(file, io = {}) {
 	}
 
 	expand(root);
-	let parsed;
-	try {
-		parsed = parse(lines.map(line => line.text).join('\n'));
-	} catch (error) {
-		const match = error.message.match(/^Parsing error at line (\d+):/);
-		const origin = match && lines[Number(match[1]) - 1];
-		if (!origin) throw error;
-		throw new Error(error.message.replace(
-			match[0], () => `Parsing error at ${origin.source}:${origin.line}:`
-		), { cause: error });
-	}
-	for (const statement of parsed.statements) {
-		const origin = lines[statement.line - 1];
-		statement.source = origin.source;
-		statement.line = origin.line;
-	}
-	return parsed;
+	return parseLines(lines);
 }
 
 export { load };

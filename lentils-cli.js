@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import * as runtime from './lentils-runtime.js';
-import { evaluate } from './lentils.js';
-import { format_account_inventory, format_entry } from './lentils-format.js';
+import { evaluate, parseDay } from './lentils.js';
+import { inventory_lines, format_entry } from './lentils-format.js';
 import { load } from './lentils-load.js';
 import { register } from './lentils-register.js';
 
@@ -26,16 +26,6 @@ function parse_options(args, allowed) {
 		options[args[i]] = args[i + 1];
 	}
 	return options;
-}
-
-function parse_day(value, next) {
-	const iso = `${value}T00:00:00.000Z`;
-	const date = new Date(iso);
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isNaN(date) || date.toISOString() !== iso) {
-		throw new Error(`Invalid date: ${value}`);
-	}
-	if (next) date.setUTCDate(date.getUTCDate() + 1);
-	return date;
 }
 
 function run(args, io = {}) {
@@ -65,9 +55,9 @@ function run(args, io = {}) {
 	}
 
 	try {
-		const at = cli_options['--at'] && parse_day(cli_options['--at'], true);
-		const from = cli_options['--from'] && parse_day(cli_options['--from']);
-		const to = cli_options['--to'] && parse_day(cli_options['--to'], true);
+		const at = cli_options['--at'] && parseDay(cli_options['--at'], true);
+		const from = cli_options['--from'] && parseDay(cli_options['--from']);
+		const to = cli_options['--to'] && parseDay(cli_options['--to'], true);
 		if (from && to && from >= to) throw new Error('--from must not be after --to');
 
 		const parsed = load(filePath, { readFileSync });
@@ -99,11 +89,10 @@ if (runtime.is_main(import.meta)) {
 
 function print_statements(options, statements, log = console.log) {
 	log("Statements: ");
-	for (let o = 0; o < options.length; o++) {
-		log(`OPTION "${options[o].name}" "${options[o].value}"`);
+	for (const option of options) {
+		log(`OPTION "${option.name}" "${option.value}"`);
 	}
-	for (let s = 0; s < statements.length; s++) {
-		const st = statements[s];
+	for (const st of statements) {
 		const iso = st.date.toISOString();
 		const date = iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso.slice(0, 19).replace('T', ' ');
 
@@ -127,9 +116,8 @@ function print_statements(options, statements, log = console.log) {
 			} else {
 				log(date, st.info);
 			}
-			for (let e = 0; e < st.entries.length; e++) {
-				const en = st.entries[e];
-				log("\t", en.account.padEnd(35, ' '), format_entry(en));
+			for (const entry of st.entries) {
+				log("\t", entry.account.padEnd(35, ' '), format_entry(entry));
 			}
 		}
 	}
@@ -137,10 +125,9 @@ function print_statements(options, statements, log = console.log) {
 
 function print_accounts(accounts, log = console.log) {
 	log('Accounts:');
-	accounts.forEach(account => {
-		const inventory = format_account_inventory(account.rolled ?? account);
-		log(account.id.padEnd(35, ' '), inventory);
-	});
+	for (const account of accounts) {
+		log(account.id.padEnd(35, ' '), inventory_lines(account.rolled).join(' | '));
+	}
 }
 
 function print_register(rows, log) {

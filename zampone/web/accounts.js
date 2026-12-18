@@ -47,8 +47,7 @@ async function accounts_page(route) {
 	const byId = new Map(payload.accounts.map(account => [account.id, account]));
 	const roots = payload.accounts.filter(account => !account.parent);
 	const nodes = new Map();
-	const inventories = new Map(payload.accounts.map(account => [account.id, account.inventory ? account.inventory.split(' | ') : []]));
-	const inventory = decimal_column([...inventories.values()].flat());
+	const inventory = decimal_column(payload.accounts.flatMap(account => account.inventory_lines));
 
 	function account_rows(account, depth) {
 		const href = router.href({ view: 'account', accountId: account.id, to: route.at });
@@ -65,8 +64,8 @@ async function accounts_page(route) {
 		}
 		const row = el('tr', { className: `${account.parent ? '' : 'root'}${account.open ? '' : ' closed'}` }, [
 			el('td', { className: 'account', style: `--depth:${depth}` }, name),
-			el('td', { className: 'inventory' }, account.inventory
-				? inventories.get(account.id).map(value => el('div', {}, inventory(value))) : '—'),
+			el('td', { className: 'inventory' }, account.inventory_lines.length
+				? account.inventory_lines.map(value => el('div', {}, inventory(value))) : '—'),
 		]);
 		nodes.set(account.id, { row, toggle });
 		return [row, ...account.children.flatMap(id => account_rows(byId.get(id), depth + 1))];

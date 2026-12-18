@@ -280,6 +280,10 @@ test('the last observation wins at equal timestamps', () => {
 
 test('valuation requires evaluated posting weights', () => {
 	assert.throws(() => valuation_register(parse(source), 'Holdings', 'EUR'), /evaluated ledger/);
+	const ledger = evaluate(parse(source));
+	const entry = ledger.statements.find(statement => statement.type === 'record').entries[0];
+	delete entry.weights;
+	assert.throws(() => valuation_register(ledger, 'Holdings', 'EUR'), /missing posting weights/);
 });
 
 test('missing prices preserve the known portion of mixed holdings', () => {

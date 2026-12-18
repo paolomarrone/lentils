@@ -1,22 +1,12 @@
 import Big from './big.mjs';
+import { addAmount, accumulateAmounts, includesAccount } from './lentils.js';
 import { convert, create_prices, set_price } from './lentils-prices.js';
-
-function add(target, commodity, amount) {
-	target[commodity] = (target[commodity] ?? new Big(0)).plus(amount);
-}
-
-function add_basis(basis, commodity, weights) {
-	const current = basis[commodity] ??= Object.create(null);
-	for (const [weightCommodity, amount] of Object.entries(weights)) {
-		add(current, weightCommodity, amount);
-	}
-}
 
 function value_weights(weights, quote, prices) {
 	let total = new Big(0);
-	let missing = !weights;
+	let missing = false;
 	let valued = false;
-	for (const [commodity, amount] of Object.entries(weights ?? {})) {
+	for (const [commodity, amount] of Object.entries(weights)) {
 		if (amount.eq(0)) continue;
 		const converted = convert(prices, amount, commodity, quote);
 		if (converted === undefined) missing = true;
@@ -47,7 +37,7 @@ function value(holdings, basis, quote, prices) {
 	return { total, missing, at_cost };
 }
 
-function entry_value(entry, weights, quote, prices) {
+function entry_value(entry, quote, prices) {
 	if (entry.commodity === quote) return { total: entry.amount, missing: false };
 	const valuation = entry.price ?? (entry.cost?.commodity ? entry.cost : undefined);
 	if (valuation) {
@@ -57,7 +47,7 @@ function entry_value(entry, weights, quote, prices) {
 	}
 	const market = convert(prices, entry.amount, entry.commodity, quote);
 	if (market !== undefined) return { total: market, missing: false };
-	const cost = value_weights(weights, quote, prices);
+	const cost = value_weights(entry.weights, quote, prices);
 	if (entry.price) cost.missing = true;
 	return cost;
 }
@@ -70,7 +60,7 @@ function observe_entry(prices, entry) {
 }
 
 function valuation_register(ledger, accountId, quote, from, to) {
-	if (!ledger.weights) throw new Error('valuation requires an evaluated ledger');
+	if (!ledger.accounts) throw new Error('valuation requires an evaluated ledger');
 	if (!ledger.accounts.some(account => account.id === accountId)) {
 		throw new Error(`Unknown account: ${accountId}`);
 	}
@@ -82,7 +72,6 @@ function valuation_register(ledger, accountId, quote, from, to) {
 	let opening, last;
 	let incoming = new Big(0);
 	let outgoing = new Big(0);
-	let market = new Big(0);
 
 	function current() {
 		const result = value(holdings, basis, quote, prices);
@@ -104,19 +93,19 @@ function valuation_register(ledger, accountId, quote, from, to) {
 		if (statement.type === 'price') {
 			set_price(prices, statement.base, statement.quote, statement.amount);
 		} else {
-			statement.entries.forEach(entry => observe_entry(prices, entry));
+			for (const entry of statement.entries) observe_entry(prices, entry);
 			for (const entry of statement.entries) {
-				if (entry.account !== accountId && !entry.account.startsWith(`${accountId}:`)) continue;
+				if (!includesAccount(accountId, entry.account)) continue;
 				relevant = true;
-				const weights = ledger.weights.get(entry);
-				if (!weights) throw new Error('evaluated ledger is missing posting weights');
+				if (!entry.weights) throw new Error('evaluated ledger is missing posting weights');
 				if (active) {
-					const converted = entry_value(entry, weights, quote, prices);
+					const converted = entry_value(entry, quote, prices);
 					flow = flow.plus(converted.total);
 					if (converted.missing) unavailable.add(entry.commodity);
 				}
-				add(holdings, entry.commodity, entry.amount);
-				add_basis(basis, entry.commodity, weights);
+				addAmount(holdings, entry.commodity, entry.amount);
+				basis[entry.commodity] ??= Object.create(null);
+				accumulateAmounts(basis[entry.commodity], entry.weights);
 			}
 			if (!relevant && !statement.entries.some(entry => entry.price)) continue;
 		}
@@ -125,12 +114,8 @@ function valuation_register(ledger, accountId, quote, from, to) {
 		const before = last.total;
 		last = current();
 		const after = last.total;
-		const priceChange = after.minus(before).minus(flow);
-		if (!flow.eq(0)) {
-			if (flow.gt(0)) incoming = incoming.plus(flow);
-			else outgoing = outgoing.minus(flow);
-		}
-		market = market.plus(priceChange);
+		if (flow.gt(0)) incoming = incoming.plus(flow);
+		if (flow.lt(0)) outgoing = outgoing.minus(flow);
 		if (relevant || !after.eq(before)) {
 			rows.push({
 				type: statement.type,
@@ -146,8 +131,11 @@ function valuation_register(ledger, accountId, quote, from, to) {
 	}
 
 	last ??= current();
+	const closing = last.total;
+	opening ??= closing;
+	const market = closing.minus(opening).minus(incoming).plus(outgoing);
 	return {
-		opening: opening ?? last.total, incoming, outgoing, market, closing: last.total, rows,
+		opening, incoming, outgoing, market, closing, rows,
 		missing: last.missing, at_cost: last.at_cost, unavailable: [...unavailable],
 	};
 }

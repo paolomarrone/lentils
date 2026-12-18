@@ -3,7 +3,7 @@
 import Big from './big.mjs';
 import { is_main } from './lentils-node.js';
 import { load } from './lentils-load.js';
-import { commodityDeclarations } from './lentils.js';
+import { commodityDeclarations, parseDay } from './lentils.js';
 
 const usage = `Usage: lentils-price [--date YYYY-MM-DD] FILE
        lentils-price [--date YYYY-MM-DD] COMMODITY=SOURCE/SYMBOL ...
@@ -26,11 +26,7 @@ const day_ms = 86400000;
 const commodity = /^[\w$£€.]+$/;
 
 function day(value) {
-	const date = new Date(`${value}T00:00:00Z`);
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== value) {
-		throw new Error(`Invalid date: ${value}`);
-	}
-	return +date;
+	return parseDay(value).getTime();
 }
 
 function positive(value) {

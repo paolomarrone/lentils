@@ -48,15 +48,18 @@ function prorate(total, units, amount) {
 	if (units.eq(1)) return total.times(amount);
 
 	const product = total.times(amount);
-	const places = Math.max(Big.DP, scale(total), Big.DP + units.e - product.e);
-	// A terminating decimal has only factors 2 and 5 in its reduced denominator.
-	// Each digit of the integer divisor can add at most four places (2^4 > 10).
-	const limit = scale(product) - scale(units) + 4 * units.c.length;
-	if (limit > places) {
-		const exact = divide(product, units, limit);
-		if (exact.times(units).eq(product)) return exact;
+	// For recurring decimals, preserve the total's scale and at least Big.DP significant digits.
+	const roundingPlaces = Math.max(Big.DP, scale(total), Big.DP + units.e - product.e);
+
+	// A terminating quotient may need more places. After shifting the decimal
+	// points, only factors of 2 and 5 can remain in the reduced denominator.
+	// Four places per divisor digit cover even a power of 2 (2^4 > 10).
+	const exactBound = scale(product) - scale(units) + 4 * units.c.length;
+	if (exactBound > roundingPlaces) {
+		const candidate = divide(product, units, exactBound);
+		if (candidate.times(units).eq(product)) return candidate;
 	}
-	return divide(product, units, places);
+	return divide(product, units, roundingPlaces);
 }
 
 function convert(prices, amount, base, quote) {

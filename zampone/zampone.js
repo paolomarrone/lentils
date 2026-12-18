@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { evaluate } from '../lentils.js';
-import { format_account_inventory, format_entry } from '../lentils-format.js';
+import { evaluate, includesAccount, parseDay } from '../lentils.js';
+import { inventory_lines, format_entry } from '../lentils-format.js';
 import { load } from '../lentils-load.js';
 import { register } from '../lentils-register.js';
 import { valuation_register } from '../lentils-value.js';
@@ -33,22 +33,20 @@ class HttpError extends Error {
 	}
 }
 
-function parse_day(value, next = false) {
+function query_day(value, next = false) {
 	if (!value) return;
-	const iso = `${value}T00:00:00.000Z`;
-	const date = new Date(iso);
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isNaN(date) || date.toISOString() !== iso) {
-		throw new HttpError(400, `Invalid date: ${value}`);
+	try {
+		return parseDay(value, next);
+	} catch (error) {
+		throw new HttpError(400, error.message);
 	}
-	if (next) date.setUTCDate(date.getUTCDate() + 1);
-	return date;
 }
 
 function date_range(url) {
 	const from = url.searchParams.get('from') ?? '';
 	const to = url.searchParams.get('to') ?? '';
-	const fromDate = parse_day(from);
-	const toDate = parse_day(to, true);
+	const fromDate = query_day(from);
+	const toDate = query_day(to, true);
 	if (fromDate && toDate && fromDate >= toDate) {
 		throw new HttpError(400, 'The start date must not be later than the end date.');
 	}
@@ -83,16 +81,15 @@ function serialize_lot(lot) {
 }
 
 function serialize_account(account) {
-	const inventory = account.rolled ?? account;
 	return {
 		id: account.id,
 		parent: account.parent?.id ?? null,
 		children: account.children.map(child => child.id),
 		open: account.open,
 		booking_method: account.booking_method,
-		inventory: format_account_inventory(inventory),
-		commodities: amounts(inventory.commodities),
-		lots: Object.values(inventory.lots).flat().map(serialize_lot),
+		inventory_lines: inventory_lines(account.rolled),
+		commodities: amounts(account.rolled.commodities),
+		lots: Object.values(account.rolled.lots).flat().map(serialize_lot),
 	};
 }
 
@@ -141,7 +138,7 @@ function records_in_range(ledger, from, to) {
 function ledger_commodities(ledger) {
 	const commodities = new Set();
 	for (const account of ledger.accounts) {
-		Object.keys((account.rolled ?? account).commodities).forEach(value => commodities.add(value));
+		for (const value of Object.keys(account.rolled.commodities)) commodities.add(value);
 	}
 	for (const statement of ledger.statements) {
 		if (statement.type === 'price') {
@@ -183,7 +180,7 @@ function serialize_valuation_register(report) {
 function api_response(file, url) {
 	if (url.pathname === '/api/accounts') {
 		const at = url.searchParams.get('at') ?? '';
-		const { snapshot } = load_ledger(file, parse_day(at, true));
+		const { snapshot } = load_ledger(file, query_day(at, true));
 		return {
 			file: basename(file), at, commodities: ledger_commodities(snapshot),
 			accounts: snapshot.accounts.map(serialize_account),
@@ -202,7 +199,7 @@ function api_response(file, url) {
 				.sort((a, b) => a.localeCompare(b, 'en')),
 			records: records_in_range(ledger, range.fromDate, range.toDate).map(serialize_record).filter(record =>
 				(!text || record.description.toLowerCase().includes(text)) &&
-				(!account || record.entries.some(entry => entry.account === account || entry.account.startsWith(`${account}:`))) &&
+				(!account || record.entries.some(entry => includesAccount(account, entry.account))) &&
 				(!tag || record.tags.includes(`#${tag}`))
 			),
 		};

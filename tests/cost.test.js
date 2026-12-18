@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { evaluate } from '../lentils.js';
-import { parseLedger, parseAndBalanceLedger, accountById, assertMessage } from './helpers.js';
+import { parseLedger, evaluateLedger, accountById, assertMessage } from './helpers.js';
 
 test('currency prices convert postings without creating lots or restricting spending', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 open Expenses
@@ -29,7 +29,7 @@ test('currency prices convert postings without creating lots or restricting spen
 });
 
 test('acquisition cost controls inventory and balancing independently of price', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 "buy"
@@ -80,7 +80,7 @@ test('FIFO transfers retain dates, exact totals, and order when later sold', () 
 
 test('AVG transfers preserve basis and merge using the receiving booking method', () => {
 	for (const method of ['AVG', 'FIFO']) {
-		const { accounts } = parseAndBalanceLedger(`
+		const { accounts } = evaluateLedger(`
 			2000-01-01 open Assets
 			2000-01-01 open Equity
 			2000-01-01 open Assets:Source AVG
@@ -109,7 +109,7 @@ test('AVG transfers preserve basis and merge using the receiving booking method'
 });
 
 test('splitting a transfer preserves the exact total cost', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 open Assets:Source FIFO
@@ -132,7 +132,7 @@ test('splitting a transfer preserves the exact total cost', () => {
 });
 
 test('a partial transfer cannot round past the cost of the whole lot', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open A
 		2000-01-01 open B
 		2000-01-01 open Cash
@@ -151,7 +151,7 @@ test('a partial transfer cannot round past the cost of the whole lot', () => {
 
 test('selling almost a whole lot at cost preserves the exact cost of the remainder', () => {
 	for (const method of ['AVG', 'FIFO']) {
-		const { accounts } = parseAndBalanceLedger(`
+		const { accounts } = evaluateLedger(`
 			2000-01-01 open Fund ${method}
 			2000-01-01 open Cash
 			2000-01-02 "buy"
@@ -169,7 +169,7 @@ test('selling almost a whole lot at cost preserves the exact cost of the remaind
 
 test('splitting a lot with a recurring unit cost preserves both quantities and total cost', () => {
 	for (const quantity of ['0.000000000000000000001', '1', '2', '2.999999999999999999999']) {
-		const { accounts } = parseAndBalanceLedger(`
+		const { accounts } = evaluateLedger(`
 			2000-01-01 open A
 			2000-01-01 open B
 			2000-01-01 open Cash
@@ -190,7 +190,7 @@ test('splitting a lot with a recurring unit cost preserves both quantities and t
 });
 
 test('FIFO transfers retain lots with different cost commodities', () => {
-	const { accounts } = parseAndBalanceLedger(`
+	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets
 		2000-01-01 open Equity
 		2000-01-01 open Assets:Source FIFO
@@ -229,7 +229,7 @@ test('transfers require matching quantities and explicit receiving postings', ()
 		['Assets:Source -1 ABC {}\nAssets:Target 1 ABC {} @ 10 EUR', /receiving transfers cannot have a price/],
 		['Assets:Source -1 ABC {10 EUR}\nAssets:Target 1 ABC {}', /use \{\} for costed reductions/],
 	]) {
-		assertMessage(() => parseAndBalanceLedger(holdings + postings), error);
+		assertMessage(() => evaluateLedger(holdings + postings), error);
 	}
 });
 
@@ -248,26 +248,26 @@ test('uncosted units remain spendable alongside costed holdings', () => {
 			Assets -2 ABC
 			Expenses 2 ABC
 	`;
-	const { accounts } = parseAndBalanceLedger(source);
+	const { accounts } = evaluateLedger(source);
 	assert.equal(accountById(accounts, 'Assets').lots.ABC[0].amount.toString(), '3');
 	for (const price of ['', '@ 10 EUR']) {
-		assertMessage(() => parseAndBalanceLedger(source + `\n2000-01-04 "missing cost marker"\nAssets -1 ABC ${price}\nExpenses`), /use \{\} to reduce costed holdings/);
+		assertMessage(() => evaluateLedger(source + `\n2000-01-04 "missing cost marker"\nAssets -1 ABC ${price}\nExpenses`), /use \{\} to reduce costed holdings/);
 	}
 });
 
 test('cost and price annotations reject negative values and zero quantities', () => {
 	const accounts = '2000-01-01 open Assets\n2000-01-01 open Equity\n';
 	for (const annotation of ['{ -10 EUR }', '{{-10 EUR}}', '@ -10 EUR', '@@ -10 EUR', '{10 EUR} @ -20 EUR']) {
-		assertMessage(() => parseAndBalanceLedger(`${accounts}2000-01-01 "bad"\nAssets 1 ABC ${annotation}\nEquity`), /must be non-negative/);
+		assertMessage(() => evaluateLedger(`${accounts}2000-01-01 "bad"\nAssets 1 ABC ${annotation}\nEquity`), /must be non-negative/);
 	}
 	for (const annotation of ['{10 EUR}', '{{10 EUR}}', '@ 10 EUR', '@@ 10 EUR', '{}']) {
-		assertMessage(() => parseAndBalanceLedger(`${accounts}2000-01-01 "bad"\nAssets 0 ABC ${annotation}\nEquity`), /require non-zero units/);
+		assertMessage(() => evaluateLedger(`${accounts}2000-01-01 "bad"\nAssets 0 ABC ${annotation}\nEquity`), /require non-zero units/);
 	}
 });
 
 test('costs and prices cannot rebalance a commodity against itself', () => {
 	for (const annotation of ['{20 EUR}', '{{20 EUR}}', '@ 20 EUR', '@@ 20 EUR']) {
-		assertMessage(() => parseAndBalanceLedger(`
+		assertMessage(() => evaluateLedger(`
 			2000-01-01 open A
 			2000-01-01 open B
 			2000-01-02 "bad conversion"
