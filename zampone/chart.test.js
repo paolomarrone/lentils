@@ -3,6 +3,21 @@ import assert from 'node:assert/strict';
 
 import { periods, period_label } from './web/gush.js';
 import { date_text } from './web/components.js';
+import { record_id } from './web/router.js';
+
+test('Gush keeps the records behind each bar separate even at the same instant', () => {
+	const date = '2040-01-01T10:00:00.000Z';
+	const rows = [
+		{ date, source: 'a', line: 5, flow: '4', after: '4' },
+		{ date, source: 'b', line: 5, flow: '-1', after: '3' },
+		{ date, source: 'a', line: 8, flow: '0', after: '3' },
+		{ date, source: 'b', line: 8, flow: '3', after: '6' },
+	];
+	const { buckets } = periods(rows, Date.parse('2040-01-01'), Date.parse('2040-01-02'));
+	assert.equal(new Set(rows.map(record_id)).size, rows.length);
+	assert.deepEqual(buckets[0].records.incoming, [record_id(rows[0]), record_id(rows[3])]);
+	assert.deepEqual(buckets[0].records.outgoing, [record_id(rows[1])]);
+});
 
 test('daily flows keep exact decimals, sign and the last balance of each UTC day', () => {
 	const { unit, buckets } = periods([
@@ -45,11 +60,12 @@ test('zoom counts only movements inside the visible window and retains price cha
 		{ date: '2040-01-01T06:00:00.000Z', flow: '1', after: '5' },
 		{ date: '2040-01-01T07:00:00.000Z', flow: '0', after: '7' },
 		{ date: '2040-01-01T08:00:00.000Z', flow: '-2', after: '5' },
-	];
+	].map((row, i) => ({ ...row, source: 'entries', line: i + 1 }));
 	const { buckets } = periods(rows, Date.parse(rows[1].date), Date.parse(rows[3].date));
 	assert.equal(buckets.length, 1);
 	assert.equal(period_label(buckets[0]), '2040-01-01 06:00:00 – 2040-01-01 08:00:00 UTC');
 	assert.equal(buckets[0].count, 1);
+	assert.deepEqual(buckets[0].records, { incoming: [record_id(rows[1])], outgoing: [] });
 	assert.equal(buckets[0].incoming.toFixed(), '1');
 	assert.equal(buckets[0].outgoing.toFixed(), '0');
 	assert.equal(buckets[0].balance, '7');

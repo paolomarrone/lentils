@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,12 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 		const d3 = await fetch(base + '/vendor/d3.min.js');
 		assert.match(d3.headers.get('content-type'), /^text\/javascript/);
 		assert.match((await d3.text()).slice(0, 100), /d3js.org v7\.9\.0/);
+		for (const family of ['geist', 'geist-mono']) {
+			const font = await fetch(`${base}/vendor/${family}.woff2`);
+			assert.equal(font.headers.get('content-type'), 'font/woff2');
+			const asset = new URL(`./web/vendor/${family}.woff2`, import.meta.url);
+			assert.deepEqual(Buffer.from(await font.arrayBuffer()), readFileSync(asset));
+		}
 		for (const path of ['/accounts.js', '/journal.js', '/gush.js', '/table.js', '/big.mjs']) {
 			const module = await fetch(base + path);
 			assert.equal(module.status, 200);
@@ -78,6 +84,8 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		assert.equal(accountRegister.valuation.opening, '120');
 		assert.equal(accountRegister.valuation.closing, '180');
 		assert.equal(accountRegister.rows[0].source, 'test.lentils');
+		assert.equal(accountRegister.valuation.rows[0].source, accountRegister.rows[0].source);
+		assert.equal(accountRegister.valuation.rows[0].line, accountRegister.rows[0].line);
 		assert.deepEqual(accountRegister.rows.map(row => row.description), [
 			'Example FIFO purchase', 'Example FIFO addition', 'Example investment transfer',
 			'Example investment transfer', 'Example average-cost sale', 'Example FIFO sale',
@@ -102,6 +110,26 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		assert.equal(valuation.closing, '1049');
 		assert.deepEqual(valuation.missing, []);
 		assert.deepEqual(valuation.at_cost, []);
+	});
+});
+
+test('account activity counts a transfer once per parent and links to the last matching record', async () => {
+	await with_server(async base => {
+		const latest = await (await fetch(base + '/api/accounts')).json();
+		assert.equal(latest.asOf, '2040-01-15');
+		assert.equal(latest.accounts.find(account => account.id === 'Assets').transactions, 12);
+
+		const { accounts, asOf } = await (await fetch(base + '/api/accounts?at=2040-01-12')).json();
+		assert.equal(asOf, '2040-01-12');
+		const investments = accounts.find(account => account.id === 'Assets:Investments');
+		const journal = await (await fetch(base + '/api/journal?account=Assets%3AInvestments&to=2040-01-12')).json();
+		assert.equal(investments.transactions, 5);
+		assert.equal(investments.transactions, journal.records.length);
+		const { source, line } = journal.records.at(-1);
+		assert.deepEqual(investments.last, { date: asOf, source, line });
+		const income = accounts.find(account => account.id === 'Income');
+		assert.equal(income.transactions, 0);
+		assert.equal(income.last, null);
 	});
 });
 

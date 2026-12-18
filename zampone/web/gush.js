@@ -1,6 +1,7 @@
 import './vendor/d3.min.js';
 import Big from '../../big.mjs';
 import { el } from './components.js';
+import { record_id } from './router.js';
 
 const d3 = globalThis.d3;
 const day = 86400000;
@@ -20,13 +21,17 @@ function periods(rows, start, end) {
 			bucket = {
 				start: Math.max(start, +date), end: Math.min(end, +interval.offset(date, 1)),
 				incoming: new Big(0), outgoing: new Big(0), count: 0,
+				records: { incoming: [], outgoing: [] },
 			};
 			buckets.push(bucket);
 		}
 		const flow = new Big(row.flow);
-		if (flow.gt(0)) bucket.incoming = bucket.incoming.plus(flow);
-		if (flow.lt(0)) bucket.outgoing = bucket.outgoing.minus(flow);
-		if (!flow.eq(0)) bucket.count++;
+		if (!flow.eq(0)) {
+			const direction = flow.gt(0) ? 'incoming' : 'outgoing';
+			bucket[direction] = bucket[direction].plus(flow.abs());
+			bucket.records[direction].push(record_id(row));
+			bucket.count++;
+		}
 		bucket.balance = row.after;
 	}
 	return { unit, buckets };
@@ -42,16 +47,20 @@ function period_label({ start, end }) {
 	return first === last ? first : `${first} – ${last}`;
 }
 
-function draw_gush(host, report, commodity, { from, to }) {
+function draw_gush(host, report, commodity, { from, to }, table, view) {
 	host.replaceChildren();
 	const width = host.clientWidth;
 	const height = 280;
 	const margin = { top: 44, right: 64, bottom: 38, left: 64 };
 	const center = (margin.top + height - margin.bottom) / 2;
 	const { rows } = report;
+	const { selected } = view;
+	const byId = new Map(rows.map(row => [record_id(row), row]));
+	const postings = d3.select(table).selectAll('tbody tr');
 	const start = from ? new Date(from) : d3.utcDay.floor(new Date(rows[0].date));
 	const end = d3.utcDay.offset(new Date(to || rows.at(-1).date.slice(0, 10)), 1);
 	const x = d3.scaleUtc().domain([start, end]).range([margin.left, width - margin.right]);
+	let scaled = x;
 	const points = [
 		{ date: start, balance: Number(report.opening) },
 		...rows.map(row => ({ date: new Date(row.date), balance: Number(row.after) })),
@@ -61,7 +70,7 @@ function draw_gush(host, report, commodity, { from, to }) {
 	const balanceY = d3.scaleLinear().domain([0, maximum]).range([center, center - 80]);
 	const tickAmount = value => d3.format(Math.abs(value) >= 1000 ? '.3~s' : '.3~g')(value);
 
-	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
+	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'group')
 		.attr('aria-label', `Balance and flows in ${commodity}`);
 	svg.append('text').attr('class', 'axis-label').attr('x', 8).attr('y', 16).text('Balance (absolute)');
 	const balanceUnit = svg.append('text').attr('class', 'axis-unit').attr('x', 8).attr('y', 32)
@@ -93,8 +102,98 @@ function draw_gush(host, report, commodity, { from, to }) {
 	plot.append('line').attr('class', 'gush-center').attr('x1', margin.left).attr('x2', width - margin.right)
 		.attr('y1', center).attr('y2', center);
 	const flowLayer = plot.append('g');
+	const marker = plot.append('line').attr('class', 'gush-marker')
+		.attr('y1', margin.top).attr('y2', height - margin.bottom);
 	const tooltip = el('div', { className: 'gush-tooltip', hidden: '' });
 	host.append(svg.node(), tooltip);
+
+	function matches(ids) {
+		return ids.length === selected.size && ids.every(id => selected.has(id));
+	}
+
+	function visible(row) {
+		const [start, end] = scaled.domain();
+		const time = Date.parse(row.date);
+		return time >= start && time < end;
+	}
+
+	function mark_bars(records = selected) {
+		flowLayer.selectAll('rect')
+			.attr('aria-pressed', ids => ids.length ? matches(ids) : null)
+			.classed('related', ids => ids.some(id => records.has(id)));
+		// Internal transfers have a date but no net flow to draw as a bar.
+		const [id] = records;
+		const row = records.size === 1 && byId.get(id);
+		if (row && (row.flow === '0' || !visible(row))) {
+			const at = Math.max(margin.left, Math.min(width - margin.right, scaled(Date.parse(row.date))));
+			marker.attr('x1', at).attr('x2', at).attr('display', null);
+		} else marker.attr('display', 'none');
+	}
+
+	let previewed;
+	function highlight(ids) {
+		previewed = ids;
+		const records = ids ? new Set(ids) : selected;
+		flowLayer.classed('preview', !!ids);
+		if (!ids) tooltip.hidden = true;
+		postings.classed('selected', ([id]) => records.has(id));
+		mark_bars(records);
+	}
+
+	function preview(event, ids) {
+		if (event.buttons || event.pointerType === 'touch') return;
+		if (previewed !== ids) {
+			highlight(ids);
+			if (!this.dataset.record) {
+				tooltip.textContent = label(d3.select(this.parentNode).datum());
+				tooltip.hidden = false;
+			}
+		}
+		if (!tooltip.hidden) position(event);
+	}
+
+	function restore() {
+		if (previewed) highlight();
+	}
+
+	function select(ids, fromRegister = false) {
+		const next = matches(ids) ? [] : ids;
+		selected.clear();
+		for (const id of next) selected.add(id);
+		highlight();
+		if (!selected.size) return;
+		if (fromRegister) {
+			const row = byId.get(ids[0]);
+			if (row && !visible(row)) svg.call(zoom.translateTo, x(Date.parse(row.date)), height / 2);
+			host.scrollIntoView({ block: 'nearest' });
+		} else table.querySelector('tr.selected')?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function activate(event, ids) {
+		if (event.target.closest('a')) return;
+		if (event.type === 'click' && !window.getSelection().isCollapsed) return;
+		if (event.type === 'keydown') {
+			if (event.key !== 'Enter' && event.key !== ' ') return;
+			event.preventDefault();
+			if (event.repeat) return;
+		}
+		select(ids, !!this.dataset.record);
+	}
+
+	function link(selection) {
+		// Scrolling to a match can move another row under a stationary pointer.
+		selection.on('pointermove focus', preview)
+			.on('pointerleave blur', restore)
+			.on('click keydown', activate);
+	}
+
+	postings.datum(function() { return [this.dataset.record]; }).attr('tabindex', 0).call(link);
+	svg.on('click', event => {
+		if (!event.target.closest('[role=button]')) select([]);
+	});
+	d3.select(host.closest('.account-page')).on('keydown.gush', event => {
+		if (event.key === 'Escape') select([]);
+	});
 
 	function label(bucket) {
 		return `${period_label(bucket)}\nin  +${bucket.incoming.toFixed()} ${commodity}\nout  −${bucket.outgoing.toFixed()} ${commodity}` +
@@ -112,8 +211,10 @@ function draw_gush(host, report, commodity, { from, to }) {
 	}
 
 	function update(transform) {
-		tooltip.hidden = true;
-		const scaled = transform.rescaleX(x);
+		restore();
+		scaled = transform.rescaleX(x);
+		view.zoom = transform.k;
+		view.center = scaled.invert(width / 2);
 		axis.call(d3.axisBottom(scaled).ticks(Math.max(2, Math.floor((width - margin.left - margin.right) / 110))).tickSizeOuter(0));
 		body.attr('d', area.x(value => scaled(value.date)));
 		negativeBody.attr('d', negativeArea.x(value => scaled(value.date)));
@@ -127,7 +228,7 @@ function draw_gush(host, report, commodity, { from, to }) {
 			.tickFormat(value => value > 0 ? `+${tickAmount(value)}` : tickAmount(value)).tickSizeOuter(0));
 		flowUnit.text(`${commodity} / ${unit} · sqrt`);
 		const flows = flowLayer.selectAll('g').data(values, value => value.start).join(enter => {
-			const group = enter.append('g').attr('class', 'gush-flow').attr('tabindex', 0);
+			const group = enter.append('g').attr('class', 'gush-flow');
 			group.append('rect').attr('class', 'gush-in');
 			group.append('rect').attr('class', 'gush-out');
 			return group;
@@ -140,38 +241,39 @@ function draw_gush(host, report, commodity, { from, to }) {
 			const incoming = flowY(bucket.incoming);
 			const outgoing = flowY(-bucket.outgoing);
 			const group = d3.select(this);
-			group.select('.gush-in').attr('x', horizontal - barWidth / 2)
-				.attr('y', incoming).attr('width', barWidth).attr('height', center - incoming);
-			group.select('.gush-out').attr('x', horizontal - barWidth / 2)
-				.attr('y', center).attr('width', barWidth).attr('height', outgoing - center);
+			function bar(selector, direction, top, height) {
+				const ids = bucket.records[direction];
+				group.select(selector).datum(ids)
+					.attr('x', horizontal - barWidth / 2).attr('width', barWidth)
+					.attr('y', top).attr('height', height)
+					.attr('role', ids.length ? 'button' : null).attr('tabindex', ids.length ? 0 : null)
+					.attr('aria-label', ids.length ? `${period_label(bucket)}, ${direction} ${bucket[direction].toFixed()} ${commodity}` : null);
+			}
+			bar('.gush-in', 'incoming', incoming, center - incoming);
+			bar('.gush-out', 'outgoing', center, outgoing - center);
 		});
-		flows.classed('dimmed', false).attr('aria-label', label)
-			.on('mouseenter focus', (event, bucket) => {
-				flows.classed('dimmed', other => other !== bucket);
-				tooltip.textContent = label(bucket);
-				tooltip.hidden = false;
-				position(event);
-			})
-			.on('mousemove', position)
-			.on('mouseleave blur', () => {
-				flows.classed('dimmed', false);
-				tooltip.hidden = true;
-			});
+		mark_bars();
+		flows.selectAll('rect').call(link);
 	}
 
-	const zoom = d3.zoom().scaleExtent([1, 32])
+	const zoom = d3.zoom().clickDistance(4).scaleExtent([1, 32])
 		.translateExtent([[margin.left, 0], [width - margin.right, height]])
 		.extent([[margin.left, 0], [width - margin.right, height]])
 		.on('zoom', event => update(event.transform));
-	svg.call(zoom).on('dblclick.zoom', null);
-	update(d3.zoomIdentity);
+	// Preserve the time at the center of the plot when its width changes.
+	const initial = view.center
+		? d3.zoomIdentity.translate(width / 2, 0).scale(view.zoom).translate(-x(view.center), 0)
+		: d3.zoomIdentity;
+	svg.call(zoom).on('dblclick.zoom', null).call(zoom.transform, initial);
+	highlight();
 }
 
-function mount_gush(host, report, commodity, route) {
+function mount_gush(host, report, commodity, route, table) {
 	if (!host.isConnected) return;
+	const view = { selected: new Set() };
 	const observer = new ResizeObserver(() => {
 		if (!host.isConnected) return observer.disconnect();
-		draw_gush(host, report, commodity, route);
+		draw_gush(host, report, commodity, route, table, view);
 	});
 	observer.observe(host);
 }

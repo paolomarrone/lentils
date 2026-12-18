@@ -36,13 +36,14 @@ function table_head(columns, sort) {
 	let selected;
 	let direction = 1;
 	const cells = columns.map(column => {
-		const cell = el('th', { scope: 'col', className: column.numeric ? 'numeric' : '' });
+		const cell = el('th', { scope: 'col', className: column.className ?? '' });
+		if (column.numeric) cell.classList.add('numeric');
 		if (!column.compare) {
 			cell.textContent = column.label;
 			return cell;
 		}
 		cell.setAttribute('aria-sort', 'none');
-		const button = el('button', { type: 'button', className: 'sort' }, column.label);
+		const button = el('button', { type: 'button', className: 'sort', title: 'Sort by ' + column.label }, column.label);
 		button.addEventListener('click', () => {
 			direction = selected === column ? -direction : 1;
 			selected = column;

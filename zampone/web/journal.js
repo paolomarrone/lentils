@@ -14,12 +14,12 @@ function journal_page(route, { records }) {
 			const row = el('tr', { className: entry.inferred ? 'inferred' : '' });
 			if (entry === entries[0]) {
 				row.append(
-					el('td', { className: 'date', rowspan: entries.length }, date_text(record.date)),
+					el('td', { className: 'date', rowspan: entries.length }, [
+						date_text(record.date),
+						el('code', { className: 'source' }, `${record.source}:${record.line}`),
+					]),
 					el('td', { className: 'description', rowspan: entries.length }, [
-						el('details', {}, [
-							el('summary', {}, record.description),
-							el('code', { className: 'source' }, `${record.source}:${record.line}`),
-						]),
+						record.description,
 						...record.tags.map(tag => route_link(tag, location_for({ ...route, tag }), 'tag')),
 					])
 				);

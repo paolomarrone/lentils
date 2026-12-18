@@ -79,17 +79,24 @@ node zampone/zampone.js tests/test.lentils
 Open <http://127.0.0.1:3000> in a modern browser. Zampone runs locally and
 works offline. Keep the server on localhost because it has no authentication.
 
-- **Accounts** shows balances including subaccounts. Expand a balance to inspect its lots.
-  Select a name to open the register and valuation for that account.
+- **Accounts** shows balances including subaccounts, initially as of the last date in the file.
+  Select a name to open its register or an underlined balance to inspect its lots.
+  On wider screens, the transaction count opens the matching journal and the last entry
+  date jumps to that transaction. Transfers within a parent account count once.
 - **Register** shows running balances in the original units. The summary and chart use
   the selected reference commodity. Select a description to find the transaction in the journal.
-- **Journal** shows all postings of each matching transaction. Expand the description to
-  see its source file and line. Account links keep the selected date range.
-- Use **Apply** to update filters. Bookmark the resulting URL to return to the same view.
+- **Journal** shows all postings of each matching transaction, with the source file and
+  line next to the date. Account links keep the selected date range.
+- Filters update automatically. Bookmark the resulting URL to return to the same view.
 - **Gush** mirrors the absolute balance around the center line. Color indicates its sign.
   Incoming and outgoing bars use a square-root scale to keep small movements visible.
   Scroll or pinch to zoom, then drag to pan. Bars regroup by month, week or day as you zoom.
-  Hover over a bar or focus it for exact amounts. Zoom leaves the register filters unchanged.
+  Hover over a bar or focus it to see exact amounts and highlight the matching postings.
+  Click it or press Enter or Space to keep the highlight and jump to the first match.
+  Hover over a register row to find its bar. A vertical line marks transactions with
+  zero net flow. Click the date or amount to bring the movement into view at the
+  current zoom. Select the same row or bar again or press Escape to clear the highlight.
+  Zoom and selection leave the register filters unchanged.
   Warnings identify missing prices and holdings valued at cost.
 
 ## Format

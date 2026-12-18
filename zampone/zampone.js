@@ -23,6 +23,8 @@ const assets = new Map([
 	['/journal.js', ['journal.js', 'text/javascript']],
 	['/gush.js', ['gush.js', 'text/javascript']],
 	['/vendor/d3.min.js', ['vendor/d3.min.js', 'text/javascript']],
+	['/vendor/geist.woff2', ['vendor/geist.woff2', 'font/woff2']],
+	['/vendor/geist-mono.woff2', ['vendor/geist-mono.woff2', 'font/woff2']],
 	['/style.css', ['style.css', 'text/css']],
 ]);
 
@@ -74,6 +76,29 @@ function serialize_account(account) {
 		balances: inventory_lines({ commodities, lots: Object.create(null) }),
 		breakdown: Object.keys(lots).length ? inventory_lines(account.rolled) : [],
 	};
+}
+
+function account_list(ledger) {
+	const accounts = ledger.accounts.map(account => ({
+		...serialize_account(account), transactions: 0, last: null,
+	}));
+	const byId = new Map(accounts.map(account => [account.id, account]));
+	for (const record of ledger.statements) {
+		if (record.type !== 'record') continue;
+		// A transfer between siblings counts once for their parent.
+		const seen = new Set();
+		const last = { date: record.date.toISOString().slice(0, 10), source: record.source, line: record.line };
+		for (const entry of record.entries) {
+			let account = byId.get(entry.account);
+			while (account && !seen.has(account)) {
+				seen.add(account);
+				account.transactions++;
+				account.last = last;
+				account = byId.get(account.parent);
+			}
+		}
+	}
+	return accounts;
 }
 
 function serialize_entry(entry) {
@@ -134,6 +159,8 @@ function valuation(ledger, account, commodity, range) {
 		at_cost: report.at_cost,
 		unavailable: report.unavailable,
 		rows: report.rows.map(row => ({
+			source: row.source,
+			line: row.line,
 			date: row.date,
 			flow: row.flow.toFixed(),
 			after: row.after.toFixed(),
@@ -147,7 +174,8 @@ function api_response(file, url) {
 		const { snapshot } = load_ledger(file, query_day(at, true));
 		return {
 			file: basename(file),
-			accounts: snapshot.accounts.map(serialize_account),
+			asOf: at || snapshot.statements.at(-1)?.date.toISOString().slice(0, 10),
+			accounts: account_list(snapshot),
 		};
 	}
 	if (url.pathname === '/api/journal') {
@@ -197,7 +225,7 @@ function api_response(file, url) {
 
 function send(response, status, type, body) {
 	response.writeHead(status, {
-		'content-type': `${type}; charset=utf-8`,
+		'content-type': type.startsWith('font/') ? type : `${type}; charset=utf-8`,
 		'content-length': Buffer.byteLength(body),
 		'cache-control': 'no-cache',
 	});
@@ -221,7 +249,7 @@ function create_zampone(file) {
 			}
 			const asset = assets.get(url.pathname);
 			if (asset) {
-				send(response, 200, asset[1], readFileSync(new URL(asset[0], web), 'utf8'));
+				send(response, 200, asset[1], readFileSync(new URL(asset[0], web)));
 				return;
 			}
 			send(response, 200, 'text/html', readFileSync(new URL('index.html', web), 'utf8'));
