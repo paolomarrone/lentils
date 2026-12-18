@@ -149,6 +149,46 @@ test('a partial transfer cannot round past the cost of the whole lot', () => {
 	assert.ok(moved.total_cost_amount.eq('5.4e-21'));
 });
 
+test('selling almost a whole lot at cost preserves the exact cost of the remainder', () => {
+	for (const method of ['AVG', 'FIFO']) {
+		const { accounts } = parseAndBalanceLedger(`
+			2000-01-01 open Fund ${method}
+			2000-01-01 open Cash
+			2000-01-02 "buy"
+				Fund 2 TOKEN {1 EUR}
+				Cash -2 EUR
+			2000-01-03 "sell"
+				Fund -1.999999999999999999999 TOKEN {} @ 1 EUR
+				Cash 1.999999999999999999999 EUR
+		`);
+		const lot = accountById(accounts, 'Fund').lots.TOKEN[0];
+		assert.ok(lot.amount.eq('1e-21'));
+		assert.ok(lot.total_cost_amount.eq('1e-21'));
+	}
+});
+
+test('splitting a lot with a recurring unit cost preserves both quantities and total cost', () => {
+	for (const quantity of ['0.000000000000000000001', '1', '2', '2.999999999999999999999']) {
+		const { accounts } = parseAndBalanceLedger(`
+			2000-01-01 open A
+			2000-01-01 open B
+			2000-01-01 open Cash
+			2000-01-02 "buy"
+				A 3 TOKEN {{1 EUR}}
+				Cash
+			2000-01-03 "transfer"
+				A -${quantity} TOKEN {}
+				B ${quantity} TOKEN {}
+		`);
+		const a = accountById(accounts, 'A').lots.TOKEN[0];
+		const b = accountById(accounts, 'B').lots.TOKEN[0];
+		assert.ok(b.amount.eq(quantity));
+		assert.ok(a.amount.plus(b.amount).eq(3));
+		assert.ok(a.total_cost_amount.gt(0) && b.total_cost_amount.gt(0));
+		assert.ok(a.total_cost_amount.plus(b.total_cost_amount).eq(1));
+	}
+});
+
 test('FIFO transfers retain lots with different cost commodities', () => {
 	const { accounts } = parseAndBalanceLedger(`
 		2000-01-01 open Assets

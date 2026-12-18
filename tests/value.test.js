@@ -73,6 +73,24 @@ test('valuation register separates account flows from market changes', () => {
 	assert.deepEqual(report.at_cost, []);
 });
 
+test('a purchase uses the market price for the flow if the cost cannot be converted', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open Holdings
+		2000-01-01 open Cash
+		2000-01-02 price FUND 30 EUR
+		2000-01-03 "buy in dollars"
+			Holdings 1 FUND {25 USD}
+			Cash -25 USD
+		2000-01-04 price FUND 32 EUR
+	`));
+	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	assert.equal(report.incoming.toString(), '30');
+	assert.equal(report.market.toString(), '2');
+	assert.equal(report.closing.toString(), '32');
+	assert.deepEqual(report.unavailable, []);
+	assert.deepEqual(valuation_register(ledger, 'Cash', 'EUR').missing, ['USD']);
+});
+
 test('valuation register carries holdings and prices into a date range', () => {
 	const report = valuation_register(
 		evaluate(parse(source)), 'Holdings', 'EUR', new Date('2000-01-04T00:00:00.000Z')
@@ -129,6 +147,25 @@ test('tiny deposits and quoted purchases do not generate rounding gains or losse
 		assert.ok(report.closing.eq('2e-21'));
 		assert.ok(report.market.eq(0));
 	}
+});
+
+test('a transfer at a known unit price does not create a rounding gain', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open A
+		2000-01-01 open B
+		2000-01-01 open Cash
+		2000-01-02 "buy"
+			A 2 TOKEN {1 EUR} @ 1 EUR
+			Cash
+		2000-01-03 "transfer"
+			A -1.999999999999999999999 TOKEN {}
+			B 1.999999999999999999999 TOKEN {}
+	`));
+	const a = valuation_register(ledger, 'A', 'EUR');
+	const b = valuation_register(ledger, 'B', 'EUR');
+	assert.ok(a.market.eq(0));
+	assert.ok(a.closing.plus(b.closing).eq(2));
+	assert.ok(a.outgoing.eq(b.incoming));
 });
 
 test('unpriced holdings retain their exact cost basis without creating market prices', () => {
@@ -188,6 +225,25 @@ test('costed sale prices remain market observations independently of cash and ga
 		if (previous) assert.deepEqual(report, previous);
 		previous = report;
 	}
+});
+
+test('a sale valued at cost still flags an unconvertible sale price', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open Holdings
+		2000-01-01 open Cash
+		2000-01-01 open Gains
+		2000-01-02 "buy"
+			Holdings 1 FUND {25 EUR}
+			Cash -25 EUR
+		2000-01-03 "sell"
+			Holdings -1 FUND {} @ 40 USD
+			Cash 30 EUR
+			Gains
+	`));
+	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	assert.ok(report.outgoing.eq(25));
+	assert.ok(report.market.eq(0));
+	assert.deepEqual(report.unavailable, ['FUND']);
 });
 
 test('a transaction price values every leg of the same transaction', () => {

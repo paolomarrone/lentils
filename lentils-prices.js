@@ -32,18 +32,31 @@ function ratio(prices, base, quote) {
 	}
 }
 
+function divide(product, units, places) {
+	if (places <= Big.DP) return product.div(units);
+	const Decimal = Big();
+	Decimal.DP = places;
+	return new Big(new Decimal(product).div(units));
+}
+
+function scale(value) {
+	return value.c.length - value.e - 1;
+}
+
 function prorate(total, units, amount) {
 	if (amount.eq(units)) return total;
 	if (units.eq(1)) return total.times(amount);
 
 	const product = total.times(amount);
-	// Preserve the total's decimal places and at least Big.DP significant
-	// digits when the fraction is too small for ordinary fixed-point division.
-	const places = Math.max(total.c.length - total.e - 1, Big.DP + units.e - product.e);
-	if (places <= Big.DP) return product.div(units);
-	const Decimal = Big();
-	Decimal.DP = places;
-	return new Big(new Decimal(product).div(units));
+	const places = Math.max(Big.DP, scale(total), Big.DP + units.e - product.e);
+	// A terminating decimal has only factors 2 and 5 in its reduced denominator.
+	// Each digit of the integer divisor can add at most four places (2^4 > 10).
+	const limit = scale(product) - scale(units) + 4 * units.c.length;
+	if (limit > places) {
+		const exact = divide(product, units, limit);
+		if (exact.times(units).eq(product)) return exact;
+	}
+	return divide(product, units, places);
 }
 
 function convert(prices, amount, base, quote) {

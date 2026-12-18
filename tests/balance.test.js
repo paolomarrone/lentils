@@ -395,6 +395,13 @@ test('FIFO sales consume the oldest lots first', () => {
 	assert.equal(accountById(accounts, 'Assets:Bonds').lots.DEMOBOND[0].date.toISOString().slice(0, 10), '2001-01-02');
 });
 
+test('balance rejects transactions without postings after inference', () => {
+	for (const posting of ['', '\nAssets']) {
+		const parsed = parseLedger(`2000-01-01 open Assets\n2000-01-02 "incomplete"${posting}`);
+		assertMessage(() => evaluate(parsed), /^2: transaction requires at least one posting/);
+	}
+});
+
 test('balance rejects records with too many empty entries', () => {
 	const ledger = parseLedger(`
 	2000-01-01 open Assets

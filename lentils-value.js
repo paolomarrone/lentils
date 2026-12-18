@@ -52,10 +52,14 @@ function entry_value(entry, weights, quote, prices) {
 	const valuation = entry.price ?? (entry.cost?.commodity ? entry.cost : undefined);
 	if (valuation) {
 		const total = entry.amount.lt(0) ? valuation.total_amount.times(-1) : valuation.total_amount;
-		return value_weights({ [valuation.commodity]: total }, quote, prices);
+		const result = value_weights({ [valuation.commodity]: total }, quote, prices);
+		if (!result.missing) return result;
 	}
 	const market = convert(prices, entry.amount, entry.commodity, quote);
-	return market === undefined ? value_weights(weights, quote, prices) : { total: market, missing: false };
+	if (market !== undefined) return { total: market, missing: false };
+	const cost = value_weights(weights, quote, prices);
+	if (entry.price) cost.missing = true;
+	return cost;
 }
 
 function observe_entry(prices, entry) {

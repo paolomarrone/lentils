@@ -32,6 +32,18 @@ test('prices retain exact total-to-units ratios', () => {
 	assert.equal(convert(prices, new Big(100), 'EUR', 'ABC').toString(), '3');
 });
 
+test('inverse quotes keep terminating decimals and round recurring ones', () => {
+	const prices = create_prices();
+	const units = new Big(2).pow(40);
+	set_price(prices, 'ABC', 'EUR', units);
+	for (const amount of [1, -1]) {
+		const result = convert(prices, new Big(amount), 'EUR', 'ABC');
+		assert.ok(result.times(units).eq(amount));
+	}
+	set_price(prices, 'ABC', 'EUR', new Big('123456789'));
+	assert.ok(convert(prices, new Big(1), 'EUR', 'ABC').eq('0.0000000081000000737100006708'));
+});
+
 test('a direct unit price preserves all decimal places in the product', () => {
 	const prices = create_prices();
 	set_price(prices, 'ABC', 'EUR', new Big('1e-12'));

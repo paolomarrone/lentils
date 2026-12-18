@@ -12,13 +12,6 @@ function ensureLotBucket(account, commodity) {
 	return account.lots[commodity];
 }
 
-function availableLotAmount(lots) {
-	return lots.reduce(
-		(total, lot) => lot.amount.gt(0) ? total.plus(lot.amount) : total,
-		new Big(0)
-	);
-}
-
 const AVG_BOOKING = {
 	storeLot(account, lot, line) {
 		const lots = ensureLotBucket(account, lot.commodity);
@@ -58,26 +51,30 @@ const FIFO_BOOKING = {
 	},
 };
 
-function consumeLots(lots, commodity, quantity, line) {
-	if (availableLotAmount(lots).lt(quantity)) {
-		throw new Error(`${line}: insufficient lots to book ${quantity.toString()} ${commodity}`);
-	}
+function splitLot(lot, amount) {
+	const { amount: units, total_cost_amount: total } = lot;
+	const part = { ...lot, amount };
+	lot.amount = units.minus(amount);
+	// Prorate the smaller part so a tiny remainder never rounds away.
+	const [small, large] = amount.lt(lot.amount) ? [part, lot] : [lot, part];
+	small.total_cost_amount = prorate(total, units, small.amount);
+	large.total_cost_amount = total.minus(small.total_cost_amount);
+	for (const side of [part, lot]) side.cost_amount = side.total_cost_amount.div(side.amount);
+	return part;
+}
 
+function consumeLots(lots, commodity, quantity, line) {
 	const consumed = [];
-	while (quantity.gt(0)) {
+	let remaining = quantity;
+	while (remaining.gt(0)) {
 		const lot = lots[0];
-		if (lot.amount.lte(quantity)) {
-			consumed.push(lots.shift());
-			quantity = quantity.minus(lot.amount);
-			continue;
+		if (!lot) throw new Error(`${line}: insufficient lots to book ${quantity.toString()} ${commodity}`);
+		if (lot.amount.gt(remaining)) {
+			consumed.push(splitLot(lot, remaining));
+			break;
 		}
-		const amount = quantity;
-		const total = prorate(lot.total_cost_amount, lot.amount, amount);
-		consumed.push({ ...lot, amount, total_cost_amount: total, cost_amount: total.div(amount) });
-		lot.amount = lot.amount.minus(amount);
-		lot.total_cost_amount = lot.total_cost_amount.minus(total);
-		lot.cost_amount = lot.total_cost_amount.div(lot.amount);
-		break;
+		consumed.push(lots.shift());
+		remaining = remaining.minus(lot.amount);
 	}
 	return consumed;
 }
@@ -445,6 +442,8 @@ function balance(statements, accountsById) {
 				for (const entry of inferred) post(entry);
 			}
 
+			if (!entries.length) throw new Error(`${at}: transaction requires at least one posting with an amount`);
+
 			const remaining = Object.entries(residuals)
 				.filter(([, amount]) => !amount.eq(0))
 				.map(([commodity, amount]) => `${amount.toFixed()} ${commodity}`);
@@ -516,10 +515,11 @@ function settleEntry(record, entry, account, transfers) {
 			addAmount(weights, lot.cost_commodity, lot.total_cost_amount.times(amount.lt(0) ? -1 : 1));
 		}
 	} else {
-		const held = availableLotAmount(account.lots[commodity] ?? []);
-		const uncosted = (account.commodities[commodity] ?? new Big(0)).minus(held);
-		if (amount.lt(0) && held.gt(0) && uncosted.lt(amount.abs())) {
-			throw new Error(`${at}: use {} to reduce costed holdings in ${account.id}`);
+		if (amount.lt(0) && account.lots[commodity]) {
+			const held = account.lots[commodity].reduce((sum, lot) => sum.plus(lot.amount), new Big(0));
+			if (account.commodities[commodity].plus(amount).lt(held)) {
+				throw new Error(`${at}: use {} to reduce costed holdings in ${account.id}`);
+			}
 		}
 		addAmount(weights, price?.commodity ?? commodity,
 			price ? price.total_amount.times(amount.lt(0) ? -1 : 1) : amount);

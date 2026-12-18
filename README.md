@@ -105,7 +105,7 @@ Requires Node.js and a modern browser. There is no authentication: keep it local
 
 - `open` declares an account; `close` closes it. Use `:` for subaccounts and open parents first.
 - Transactions have a date, quoted description, optional `#tags`, then postings.
-  Leave one posting's amount blank to fill the remainder.
+  At least one posting must specify an amount. You can leave one other amount blank to fill the remainder.
 - `balance` checks an exact quantity, including descendants; it does not change the balance.
 - Dates accept an optional `HH:MM[:SS]`. Entries are processed chronologically.
 - `;` starts a comment. `include "other.lentils"` loads a file relative to the containing file.
@@ -164,6 +164,9 @@ Add these transactions to the example above. `ABC` is a fictional security.
   Use `option "booking_method" "FIFO"` to change the default globally.
 - `price` records a market price. Valuations use available prices, fall back to cost for unpriced
   holdings and report missing conversions.
+- If the purchase cost cannot be converted to the report currency, the chart uses the
+  market price available at purchase time. If an annotated price cannot be converted,
+  the chart flags the missing conversion even when it can estimate the flow at cost.
 
 Postings balance at cost when present, otherwise at price, otherwise in their own
 units. Each commodity must balance exactly. For a costed sale, `@`/`@@` supplies
