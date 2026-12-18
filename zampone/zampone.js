@@ -15,7 +15,6 @@ const web = new URL('./web/', import.meta.url);
 const assets = new Map([
 	['/logo.svg', ['../../logo.svg', 'image/svg+xml']],
 	['/app.js', ['app.js', 'text/javascript']],
-	['/api.js', ['api.js', 'text/javascript']],
 	['/router.js', ['router.js', 'text/javascript']],
 	['/components.js', ['components.js', 'text/javascript']],
 	['/table.js', ['table.js', 'text/javascript']],
@@ -23,6 +22,7 @@ const assets = new Map([
 	['/accounts.js', ['accounts.js', 'text/javascript']],
 	['/journal.js', ['journal.js', 'text/javascript']],
 	['/gush.js', ['gush.js', 'text/javascript']],
+	['/vendor/d3.min.js', ['vendor/d3.min.js', 'text/javascript']],
 	['/style.css', ['style.css', 'text/css']],
 ]);
 
@@ -50,7 +50,7 @@ function date_range(url) {
 	if (fromDate && toDate && fromDate >= toDate) {
 		throw new HttpError(400, 'The start date must not be later than the end date.');
 	}
-	return { from, to, fromDate, toDate };
+	return { fromDate, toDate };
 }
 
 function load_ledger(file, before) {
@@ -65,57 +65,25 @@ function load_ledger(file, before) {
 	}
 }
 
-function amounts(values) {
-	return Object.fromEntries(Object.entries(values).map(([commodity, amount]) => [commodity, amount.toString()]));
-}
-
-function serialize_lot(lot) {
-	return {
-		amount: lot.amount.toString(),
-		commodity: lot.commodity,
-		cost_amount: lot.cost_amount.toString(),
-		total_cost_amount: lot.total_cost_amount.toString(),
-		cost_commodity: lot.cost_commodity,
-		date: lot.date.toISOString(),
-	};
-}
-
 function serialize_account(account) {
+	const { commodities, lots } = account.rolled;
 	return {
 		id: account.id,
 		parent: account.parent?.id ?? null,
-		children: account.children.map(child => child.id),
 		open: account.open,
-		booking_method: account.booking_method,
-		inventory_lines: inventory_lines(account.rolled),
-		commodities: amounts(account.rolled.commodities),
-		lots: Object.values(account.rolled.lots).flat().map(serialize_lot),
-	};
-}
-
-function serialize_valuation(valuation) {
-	if (!valuation) return valuation;
-	return {
-		amount: valuation.amount?.toString(),
-		total_amount: valuation.total_amount?.toString(),
-		commodity: valuation.commodity,
+		balances: inventory_lines({ commodities, lots: Object.create(null) }),
+		breakdown: Object.keys(lots).length ? inventory_lines(account.rolled) : [],
 	};
 }
 
 function serialize_entry(entry) {
 	return {
 		account: entry.account,
-		amount: entry.amount.toString(),
+		amount: entry.amount.toFixed(),
 		commodity: entry.commodity,
-		cost: serialize_valuation(entry.cost),
-		price: serialize_valuation(entry.price),
 		inferred: Boolean(entry.inferred),
 		display: format_entry(entry),
 	};
-}
-
-function description(info) {
-	return info.startsWith('"') && info.endsWith('"') ? info.slice(1, -1) : info;
 }
 
 function serialize_record(record) {
@@ -123,7 +91,7 @@ function serialize_record(record) {
 		source: record.source,
 		line: record.line,
 		date: record.date.toISOString(),
-		description: description(record.info),
+		description: record.info.slice(1, -1),
 		tags: record.tags?.split(/\s+/) ?? [],
 		entries: record.entries.map(serialize_entry),
 	};
@@ -154,25 +122,21 @@ function ledger_commodities(ledger) {
 	return [...commodities];
 }
 
-function serialize_valuation_register(report) {
+function valuation(ledger, account, commodity, range) {
+	const report = valuation_register(ledger, account, commodity, range.fromDate, range.toDate);
 	return {
-		opening: report.opening.toString(),
-		incoming: report.incoming.toString(),
-		outgoing: report.outgoing.toString(),
-		market: report.market.toString(),
-		closing: report.closing.toString(),
+		opening: report.opening.toFixed(),
+		incoming: report.incoming.toFixed(),
+		outgoing: report.outgoing.toFixed(),
+		market: report.market.toFixed(),
+		closing: report.closing.toFixed(),
 		missing: report.missing,
 		at_cost: report.at_cost,
 		unavailable: report.unavailable,
 		rows: report.rows.map(row => ({
-			type: row.type,
-			source: row.source,
-			line: row.line,
-			date: row.date.toISOString(),
-			description: description(row.info),
-			flow: row.flow.toString(),
-			before: row.before.toString(),
-			after: row.after.toString(),
+			date: row.date,
+			flow: row.flow.toFixed(),
+			after: row.after.toFixed(),
 		})),
 	};
 }
@@ -182,7 +146,7 @@ function api_response(file, url) {
 		const at = url.searchParams.get('at') ?? '';
 		const { snapshot } = load_ledger(file, query_day(at, true));
 		return {
-			file: basename(file), at, commodities: ledger_commodities(snapshot),
+			file: basename(file),
 			accounts: snapshot.accounts.map(serialize_account),
 		};
 	}
@@ -193,7 +157,7 @@ function api_response(file, url) {
 		const account = url.searchParams.get('account') ?? '';
 		const tag = (url.searchParams.get('tag') ?? '').replace(/^#/, '');
 		return {
-			file: basename(file), from: range.from, to: range.to,
+			file: basename(file),
 			accounts: ledger.accounts.map(account => account.id).sort((a, b) => a.localeCompare(b, 'en')),
 			tags: [...new Set(ledger.statements.flatMap(record => record.tags?.split(/\s+/) ?? []))]
 				.sort((a, b) => a.localeCompare(b, 'en')),
@@ -212,33 +176,20 @@ function api_response(file, url) {
 		if (!account && !ledger.accounts.some(current => current.id === accountId)) {
 			throw new HttpError(404, `Unknown account: ${accountId}`);
 		}
+		const commodities = ledger_commodities(ledger);
+		const commodity = url.searchParams.get('commodity') || commodities[0] || '';
 		return {
-			file: basename(file), account: account ? serialize_account(account) : null, from: range.from, to: range.to,
-			commodities: ledger_commodities(ledger),
+			file: basename(file), account: account ? serialize_account(account) : null,
+			commodities, commodity,
+			valuation: commodities.includes(commodity) ? valuation(ledger, accountId, commodity, range) : null,
 			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
 				source: row.source,
 				line: row.line,
 				date: row.date.toISOString(),
-				description: description(row.info),
+				description: row.info.slice(1, -1),
 				entry: serialize_entry(row.entry),
-				balance: row.balance.toString(),
+				balance: row.balance.toFixed(),
 			})),
-		};
-	}
-	if (url.pathname.startsWith('/api/valuation/')) {
-		const accountId = decodeURIComponent(url.pathname.slice('/api/valuation/'.length));
-		const commodity = url.searchParams.get('commodity');
-		if (!commodity) throw new HttpError(400, 'Missing commodity.');
-		const range = date_range(url);
-		const { ledger } = load_ledger(file);
-		if (!ledger.accounts.some(account => account.id === accountId)) {
-			throw new HttpError(404, `Unknown account: ${accountId}`);
-		}
-		return {
-			file: basename(file), account: accountId, commodity, from: range.from, to: range.to,
-			...serialize_valuation_register(valuation_register(
-				ledger, accountId, commodity, range.fromDate, range.toDate
-			)),
 		};
 	}
 	throw new HttpError(404, 'Resource not found.');

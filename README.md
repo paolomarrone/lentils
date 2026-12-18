@@ -76,14 +76,21 @@ For a direct quote without a ledger: `node lentils-price.js VWCE=yahoo/VWCE.DE U
 node zampone/zampone.js tests/test.lentils
 ```
 
-Open <http://127.0.0.1:3000>.
-Requires Node.js and a modern browser. There is no authentication: keep it local.
+Open <http://127.0.0.1:3000> in a modern browser. Zampone runs locally and
+works offline. Keep the server on localhost because it has no authentication.
 
-- **Accounts:** collapsible account tree, holdings, registers and valuation charts.
-- **Journal:** transactions filtered by description, account, tag and date; source file locations.
-- Sortable tables, decimal-aligned amounts and bookmarkable filters.
-- Charts separate money moving in or out from market-price changes, and flag missing prices.
-  D3 is loaded from a CDN, so charts require internet access.
+- **Accounts** shows balances including subaccounts. Expand a balance to inspect its lots.
+  Select a name to open the register and valuation for that account.
+- **Register** shows running balances in the original units. The summary and chart use
+  the selected reference commodity. Select a description to find the transaction in the journal.
+- **Journal** shows all postings of each matching transaction. Expand the description to
+  see its source file and line. Account links keep the selected date range.
+- Use **Apply** to update filters. Bookmark the resulting URL to return to the same view.
+- **Gush** mirrors the absolute balance around the center line. Color indicates its sign.
+  Incoming and outgoing bars use a square-root scale to keep small movements visible.
+  Scroll or pinch to zoom, then drag to pan. Bars regroup by month, week or day as you zoom.
+  Hover over a bar or focus it for exact amounts. Zoom leaves the register filters unchanged.
+  Warnings identify missing prices and holdings valued at cost.
 
 ## Format
 
@@ -184,7 +191,7 @@ More examples: [tests/test.lentils](tests/test.lentils).
   and [Fava](https://github.com/beancount/fava) for the idea behind Zampone.
 - [big.js](https://github.com/MikeMcl/big.js), by Michael Mclaughlin — decimal arithmetic,
   bundled as `big.mjs` (MIT).
-- [D3](https://d3js.org/), by Mike Bostock and contributors — charts, loaded from a CDN (ISC).
+- [D3](https://d3js.org/), by Mike Bostock and contributors, bundled locally for Gush (ISC).
 
 [MIT](LICENSE). Copyright (c) 2025, 2026 Paolo Marrone.
 Dependency notices and license texts are in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

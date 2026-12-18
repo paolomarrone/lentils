@@ -1,52 +1,65 @@
-import { request } from './api.js';
+import './vendor/d3.min.js';
+import Big from '../../big.mjs';
 import { el } from './components.js';
 
-function draw_gush(d3, host, data, commodity, from, to) {
+const d3 = globalThis.d3;
+const day = 86400000;
+
+// Aggregate just the visible interval, including partial weeks and months.
+function periods(rows, start, end) {
+	const days = (end - start) / day;
+	const interval = days > 730 ? d3.utcMonth : days > 90 ? d3.utcMonday : d3.utcDay;
+	const unit = interval === d3.utcMonth ? 'month' : interval === d3.utcMonday ? 'week' : 'day';
+	const buckets = [];
+	for (const row of rows) {
+		const time = Date.parse(row.date);
+		if (time < start || time >= end) continue;
+		let bucket = buckets.at(-1);
+		if (!bucket || time >= bucket.end) {
+			const date = interval.floor(time);
+			bucket = {
+				start: Math.max(start, +date), end: Math.min(end, +interval.offset(date, 1)),
+				incoming: new Big(0), outgoing: new Big(0), count: 0,
+			};
+			buckets.push(bucket);
+		}
+		const flow = new Big(row.flow);
+		if (flow.gt(0)) bucket.incoming = bucket.incoming.plus(flow);
+		if (flow.lt(0)) bucket.outgoing = bucket.outgoing.minus(flow);
+		if (!flow.eq(0)) bucket.count++;
+		bucket.balance = row.after;
+	}
+	return { unit, buckets };
+}
+
+function period_label({ start, end }) {
+	if (start % day || end % day) {
+		const time = d3.utcFormat('%Y-%m-%d %H:%M:%S');
+		return `${time(start)} – ${time(end)} UTC`;
+	}
+	const first = new Date(start).toISOString().slice(0, 10);
+	const last = new Date(end - 1).toISOString().slice(0, 10);
+	return first === last ? first : `${first} – ${last}`;
+}
+
+function draw_gush(host, report, commodity, { from, to }) {
 	host.replaceChildren();
-	const width = host.clientWidth || 960;
+	const width = host.clientWidth;
 	const height = 280;
 	const margin = { top: 44, right: 64, bottom: 38, left: 64 };
 	const center = (margin.top + height - margin.bottom) / 2;
-	const events = data.events.map(event => ({ ...event, time: new Date(event.date) }));
-	const dates = d3.extent(events, event => event.time);
-	const start = from ? new Date(from) : d3.utcDay.floor(dates[0]);
-	const end = d3.utcDay.offset(to ? new Date(to) : d3.utcDay.floor(dates[1]), 1);
+	const { rows } = report;
+	const start = from ? new Date(from) : d3.utcDay.floor(new Date(rows[0].date));
+	const end = d3.utcDay.offset(new Date(to || rows.at(-1).date.slice(0, 10)), 1);
 	const x = d3.scaleUtc().domain([start, end]).range([margin.left, width - margin.right]);
-	const maximum = d3.max([
-		Math.abs(data.initial), Math.abs(data.final),
-		...events.flatMap(event => [Math.abs(event.before), Math.abs(event.after)]),
-	]) || 1;
+	const points = [
+		{ date: start, balance: Number(report.opening) },
+		...rows.map(row => ({ date: new Date(row.date), balance: Number(row.after) })),
+		{ date: end, balance: Number(report.closing) },
+	];
+	const maximum = d3.max(points, point => Math.abs(point.balance)) || 1;
 	const balanceY = d3.scaleLinear().domain([0, maximum]).range([center, center - 80]);
 	const tickAmount = value => d3.format(Math.abs(value) >= 1000 ? '.3~s' : '.3~g')(value);
-	const points = [
-		{ date: start, balance: data.initial },
-		...events.flatMap(event => [
-			{ date: event.time, balance: event.before },
-			{ date: event.time, balance: event.after },
-		]),
-		{ date: end, balance: data.final },
-	];
-	const flowEvents = events.filter(event => event.amount !== 0);
-
-	function interval_for(domain) {
-		const days = (domain[1] - domain[0]) / 86400000;
-		return days > 730 ? d3.utcMonth : days > 90 ? d3.utcMonday : d3.utcDay;
-	}
-
-	function buckets(domain, interval) {
-		const values = new Map();
-		for (const event of flowEvents) {
-			if (event.time < domain[0] || event.time > domain[1]) continue;
-			const date = interval.floor(event.time);
-			const key = +date;
-			const bucket = values.get(key) ?? { date, incoming: 0, outgoing: 0, count: 0 };
-			if (event.amount > 0) bucket.incoming += event.amount;
-			else bucket.outgoing -= event.amount;
-			bucket.count++;
-			values.set(key, bucket);
-		}
-		return [...values.values()];
-	}
 
 	const svg = d3.create('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
 		.attr('aria-label', `Balance and flows in ${commodity}`);
@@ -83,44 +96,45 @@ function draw_gush(d3, host, data, commodity, from, to) {
 	const tooltip = el('div', { className: 'gush-tooltip', hidden: '' });
 	host.append(svg.node(), tooltip);
 
-	function show_tooltip(mouse, bucket, interval, flows) {
-		flows.classed('dimmed', other => other !== bucket);
-		const until = new Date(+interval.offset(bucket.date, 1) - 1);
-		const first = bucket.date.toISOString().slice(0, 10);
-		const last = until.toISOString().slice(0, 10);
-		const period = first === last ? first : `${first} – ${last}`;
-		tooltip.hidden = false;
-		tooltip.textContent = `${period}\nin  +${amount(bucket.incoming, commodity)}\nout  −${amount(bucket.outgoing, commodity)}\n${bucket.count} movement${bucket.count === 1 ? '' : 's'}`;
+	function label(bucket) {
+		return `${period_label(bucket)}\nin  +${bucket.incoming.toFixed()} ${commodity}\nout  −${bucket.outgoing.toFixed()} ${commodity}` +
+			`\nbalance  ${bucket.balance} ${commodity}\n${bucket.count} movement${bucket.count === 1 ? '' : 's'}`;
+	}
+
+	function position(event) {
 		const bounds = host.getBoundingClientRect();
-		tooltip.style.left = `${mouse.clientX - bounds.left}px`;
-		tooltip.style.top = `${mouse.clientY - bounds.top - 10}px`;
+		const bar = event.currentTarget.getBoundingClientRect();
+		const x = (event.clientX ?? bar.left + bar.width / 2) - bounds.left;
+		const y = (event.clientY ?? bar.top) - bounds.top;
+		const half = tooltip.offsetWidth / 2;
+		tooltip.style.left = `${Math.max(half, Math.min(width - half, x))}px`;
+		tooltip.style.top = `${Math.max(tooltip.offsetHeight, y - 10)}px`;
 	}
 
 	function update(transform) {
+		tooltip.hidden = true;
 		const scaled = transform.rescaleX(x);
 		axis.call(d3.axisBottom(scaled).ticks(Math.max(2, Math.floor((width - margin.left - margin.right) / 110))).tickSizeOuter(0));
 		body.attr('d', area.x(value => scaled(value.date)));
 		negativeBody.attr('d', negativeArea.x(value => scaled(value.date)));
 
-		const domain = scaled.domain();
-		const interval = interval_for(domain);
-		const values = buckets(domain, interval);
+		const [start, end] = scaled.domain();
+		const { unit, buckets } = periods(rows, start, end);
+		const values = buckets.filter(bucket => bucket.count);
 		const largest = d3.max(values, value => Math.max(value.incoming, value.outgoing)) || 1;
 		const flowY = d3.scaleSqrt().domain([-largest, largest]).range([center + 60, center - 60]);
 		flowAxis.call(d3.axisRight(flowY).ticks(4)
 			.tickFormat(value => value > 0 ? `+${tickAmount(value)}` : tickAmount(value)).tickSizeOuter(0));
-		const period = interval === d3.utcMonth ? 'month' : interval === d3.utcMonday ? 'week' : 'day';
-		flowUnit.text(`${commodity} / ${period} · sqrt`);
-		const flows = flowLayer.selectAll('g').data(values, value => +value.date).join(enter => {
-			const group = enter.append('g').attr('class', 'gush-flow');
+		flowUnit.text(`${commodity} / ${unit} · sqrt`);
+		const flows = flowLayer.selectAll('g').data(values, value => value.start).join(enter => {
+			const group = enter.append('g').attr('class', 'gush-flow').attr('tabindex', 0);
 			group.append('rect').attr('class', 'gush-in');
 			group.append('rect').attr('class', 'gush-out');
 			return group;
 		});
 		flows.each(function(bucket) {
-			const next = interval.offset(bucket.date, 1);
-			const left = Math.max(margin.left, scaled(bucket.date));
-			const right = Math.min(width - margin.right, scaled(next));
+			const left = scaled(bucket.start);
+			const right = scaled(bucket.end);
 			const horizontal = (left + right) / 2;
 			const barWidth = Math.min(18, Math.max(1, right - left - 2));
 			const incoming = flowY(bucket.incoming);
@@ -131,13 +145,15 @@ function draw_gush(d3, host, data, commodity, from, to) {
 			group.select('.gush-out').attr('x', horizontal - barWidth / 2)
 				.attr('y', center).attr('width', barWidth).attr('height', outgoing - center);
 		});
-		flows.selectAll('rect').on('mouseenter', (mouse, bucket) => show_tooltip(mouse, bucket, interval, flows))
-			.on('mousemove', mouse => {
-				const bounds = host.getBoundingClientRect();
-				tooltip.style.left = `${mouse.clientX - bounds.left}px`;
-				tooltip.style.top = `${mouse.clientY - bounds.top - 10}px`;
+		flows.classed('dimmed', false).attr('aria-label', label)
+			.on('mouseenter focus', (event, bucket) => {
+				flows.classed('dimmed', other => other !== bucket);
+				tooltip.textContent = label(bucket);
+				tooltip.hidden = false;
+				position(event);
 			})
-			.on('mouseleave', () => {
+			.on('mousemove', position)
+			.on('mouseleave blur', () => {
 				flows.classed('dimmed', false);
 				tooltip.hidden = true;
 			});
@@ -151,60 +167,13 @@ function draw_gush(d3, host, data, commodity, from, to) {
 	update(d3.zoomIdentity);
 }
 
-function fact(value, label) {
-	return el('div', {}, [el('strong', {}, value), el('span', {}, label)]);
+function mount_gush(host, report, commodity, route) {
+	if (!host.isConnected) return;
+	const observer = new ResizeObserver(() => {
+		if (!host.isConnected) return observer.disconnect();
+		draw_gush(host, report, commodity, route);
+	});
+	observer.observe(host);
 }
 
-function amount(value, commodity) {
-	return `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${commodity}`;
-}
-
-async function gush_report(accountId, commodity, from, to) {
-	const [valuation, d3] = await Promise.all([
-		request(`/api/valuation/${encodeURIComponent(accountId)}`, { commodity, from, to }),
-		import('d3'),
-	]);
-	const gush = {
-		initial: Number(valuation.opening), incoming: Number(valuation.incoming),
-		outgoing: Number(valuation.outgoing), market: Number(valuation.market), final: Number(valuation.closing),
-		events: valuation.rows.map(row => ({
-			date: row.date, label: row.description, amount: Number(row.flow),
-			before: Number(row.before), after: Number(row.after),
-		})),
-	};
-	const content = el('section', { className: 'chart-section', 'aria-label': 'Account valuation' }, [
-		el('div', { className: 'gush-facts' }, [
-			fact(amount(gush.initial, commodity), 'opening'), fact(amount(gush.incoming, commodity), 'in'),
-			fact(amount(gush.outgoing, commodity), 'out'), fact(amount(gush.market, commodity), 'market'),
-			fact(amount(gush.final, commodity), 'closing'),
-		]),
-	]);
-	if (valuation.missing.length) {
-		content.append(el('p', { className: 'chart-note' }, `Unpriced: ${valuation.missing.join(', ')}`));
-	}
-	if (valuation.at_cost.length) {
-		content.append(el('p', { className: 'chart-note' }, `At cost: ${valuation.at_cost.join(', ')}`));
-	}
-	if (valuation.unavailable.length) {
-		content.append(el('p', { className: 'chart-note' },
-			`Price unavailable for part of the range: ${valuation.unavailable.join(', ')}`));
-	}
-	let draw = () => {};
-	if (gush.events.length) {
-		const chart = el('div', { className: 'chart gush' });
-		content.append(chart);
-		draw = () => draw_gush(d3, chart, gush, commodity, from, to);
-	} else {
-		content.append(el('p', { className: 'empty' }, 'No changes.'));
-	}
-	return {
-		content,
-		mount() {
-			const observer = new ResizeObserver(draw);
-			observer.observe(content);
-			return () => observer.disconnect();
-		},
-	};
-}
-
-export { gush_report };
+export { mount_gush, periods, period_label };

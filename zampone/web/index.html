@@ -6,9 +6,6 @@
 	<title>zampone</title>
 	<link rel="icon" href="/logo.svg" type="image/svg+xml" sizes="any">
 	<link rel="stylesheet" href="/style.css">
-	<script type="importmap">
-		{ "imports": { "d3": "https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm" } }
-	</script>
 </head>
 <body>
 	<header>
@@ -19,9 +16,8 @@
 		</nav>
 		<span class="file" id="fileName"></span>
 		<span class="context" id="context"></span>
-		<div class="controls" id="controls"></div>
 	</header>
-	<div class="alert" id="alert" role="alert" hidden></div>
+	<form class="filters" id="filters"></form>
 	<main id="content" aria-live="polite"></main>
 	<script type="module" src="/app.js"></script>
 </body>

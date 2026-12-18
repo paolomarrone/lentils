@@ -1,134 +1,93 @@
-import { request } from './api.js';
-import { date_input, date_text, el, empty, route_link } from './components.js';
-import { gush_report } from './gush.js';
-import { router } from './router.js';
+import { el, empty, date_text, account_link, route_link } from './components.js';
+import { location_for, record_id } from './router.js';
 import { compare_amounts, decimal_column, table_head } from './table.js';
 
 const collapsed = new Set();
 
-function filter(route) {
-	const form = el('form', { className: 'filters' }, date_input('at', route.at, 'as of'));
-	if (route.at) form.append(route_link('×', router.href({ view: 'accounts' }), 'clear'));
-	form.addEventListener('change', () => form.requestSubmit());
-	form.addEventListener('submit', event => {
-		event.preventDefault();
-		router.navigate({ view: 'accounts', at: new FormData(form).get('at') });
-	});
-	return form;
-}
-
-function range_filter(route, commodities, commodity) {
-	const form = el('form', { className: 'filters' }, [
-		date_input('from', route.from, 'from'), date_input('to', route.to, 'to'),
+function inventory(account, format = value => value) {
+	const amounts = account.balances.map(value => el('span', { className: 'units' }, format(value)));
+	if (!amounts.length) amounts.push('—');
+	if (!account.breakdown.length) return amounts;
+	return el('details', {}, [
+		el('summary', { title: 'Show inventory and lots' }, el('span', {}, amounts)),
+		...account.breakdown.map(line => el('div', {}, line)),
 	]);
-	if (commodities.length) {
-		const currency = el('select', { name: 'commodity', 'aria-label': 'Reference commodity', title: 'Reference commodity' },
-			commodities.map(value => el('option', { value }, value)));
-		currency.value = commodity;
-		form.prepend(currency);
-	}
-	if (route.from || route.to) {
-		form.append(route_link('×', router.href({ view: 'account', accountId: route.accountId, commodity }), 'clear'));
-	}
-	form.addEventListener('change', () => form.requestSubmit());
-	form.addEventListener('submit', event => {
-		event.preventDefault();
-		const data = new FormData(form);
-		router.navigate({
-			view: 'account', accountId: route.accountId, commodity: data.get('commodity'),
-			from: data.get('from'), to: data.get('to'),
-		});
-	});
-	return form;
 }
 
-async function accounts_page(route) {
-	const payload = await request('/api/accounts', { at: route.at });
-	const byId = new Map(payload.accounts.map(account => [account.id, account]));
-	const roots = payload.accounts.filter(account => !account.parent);
-	const nodes = new Map();
-	const inventory = decimal_column(payload.accounts.flatMap(account => account.inventory_lines));
+function accounts_page(route, { accounts }) {
+	if (!accounts.length) return empty('No accounts.');
+	const children = new Map();
+	for (const account of accounts) {
+		if (!children.has(account.parent)) children.set(account.parent, []);
+		children.get(account.parent).push(account);
+	}
+	const format = decimal_column(accounts.flatMap(account => account.balances));
+	const body = el('tbody');
 
-	function account_rows(account, depth) {
-		const href = router.href({ view: 'account', accountId: account.id, to: route.at });
-		const name = el('div', { className: 'account-name' }, route_link(account.id.split(':').at(-1), href));
-		let toggle;
-		if (account.children.length) {
-			toggle = el('button', { type: 'button', className: 'account-toggle' }, '▸');
-			toggle.addEventListener('click', () => {
-				if (collapsed.has(account.id)) collapsed.delete(account.id);
-				else collapsed.add(account.id);
-				update(account);
-			});
-			name.prepend(toggle);
+	function draw(parent, depth) {
+		for (const account of children.get(parent)) {
+			const { id } = account;
+			const href = location_for({ view: 'account', accountId: id, to: route.at });
+			const name = el('div', { className: 'account-name' }, route_link(id.split(':').at(-1), href));
+			const expanded = !collapsed.has(id);
+			if (children.has(id)) {
+				const toggle = el('button', {
+					type: 'button', className: 'account-toggle', 'aria-expanded': expanded,
+					'aria-label': `${expanded ? 'Collapse' : 'Expand'} ${id}`, id: 'toggle-' + id,
+				}, '▸');
+				toggle.onclick = () => {
+					if (expanded) collapsed.add(id);
+					else collapsed.delete(id);
+					redraw();
+					document.getElementById(toggle.id).focus({ preventScroll: true });
+				};
+				name.prepend(toggle);
+			}
+			if (!account.open) name.append(el('span', { className: 'status' }, 'Closed'));
+			body.append(el('tr', { className: depth ? '' : 'root' }, [
+				el('td', { className: 'account', style: `--depth:${depth}` }, name),
+				el('td', { className: 'inventory' }, inventory(account, format)),
+			]));
+			if (expanded && children.has(id)) draw(id, depth + 1);
 		}
-		const row = el('tr', { className: `${account.parent ? '' : 'root'}${account.open ? '' : ' closed'}` }, [
-			el('td', { className: 'account', style: `--depth:${depth}` }, name),
-			el('td', { className: 'inventory' }, account.inventory_lines.length
-				? account.inventory_lines.map(value => el('div', {}, inventory(value))) : '—'),
-		]);
-		nodes.set(account.id, { row, toggle });
-		return [row, ...account.children.flatMap(id => account_rows(byId.get(id), depth + 1))];
 	}
 
-	function update(account, hidden = false) {
-		const { row, toggle } = nodes.get(account.id);
-		const expanded = !collapsed.has(account.id);
-		row.hidden = hidden;
-		if (toggle) {
-			toggle.setAttribute('aria-expanded', String(expanded));
-			toggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} ${account.id}`);
-		}
-		for (const id of account.children) update(byId.get(id), hidden || !expanded);
-	}
-
-	const rows = roots.flatMap(account => account_rows(account, 0));
-	for (const account of roots) update(account);
-	const body = el('tbody', {}, rows);
-	function ordered(accounts, compare) {
-		return accounts.toSorted(compare).flatMap(account => [
-			nodes.get(account.id).row, ...ordered(account.children.map(id => byId.get(id)), compare),
-		]);
+	function redraw() {
+		body.replaceChildren();
+		draw(null, 0);
 	}
 	const head = table_head([
 		{ label: 'Account', compare: (a, b) => a.id.localeCompare(b.id, 'en') },
-		{ label: 'Inventory', numeric: true },
-	], compare => body.replaceChildren(...ordered(roots, compare)));
-	return {
-		file: payload.file,
-		controls: filter(route),
-		content: rows.length
-			? el('div', { className: 'scroll' }, el('table', { className: 'accounts' }, [head, body]))
-			: empty('No accounts.'),
-	};
+		{ label: 'Balance', numeric: true },
+	], compare => {
+		for (const group of children.values()) group.sort(compare);
+		redraw();
+	});
+	redraw();
+	return el('table', { className: 'accounts' }, [head, body]);
 }
 
-async function account_page(route) {
-	const payload = await request(`/api/register/${encodeURIComponent(route.accountId)}`, {
-		from: route.from, to: route.to,
-	});
-	const commodity = payload.commodities.includes(route.commodity) ? route.commodity : payload.commodities[0];
-	let chart;
-	if (commodity) {
-		try {
-			chart = await gush_report(route.accountId, commodity, route.from, route.to);
-		} catch (error) {
-			chart = { content: el('p', { className: 'alert', role: 'alert' }, `Chart unavailable: ${error.message}`) };
-		}
-	}
-	const showAccount = payload.rows.some(row => row.entry.account !== route.accountId);
-	const amount = decimal_column(payload.rows.map(row => row.entry.display));
+function register_table(route, { rows, commodity }) {
+	if (!rows.length) return empty('No entries in this period.');
+	const showAccount = rows.some(row => row.entry.account !== route.accountId);
+	const amount = decimal_column(rows.map(row => row.entry.display));
 	const balance_text = row => `${row.balance} ${row.entry.commodity}`;
-	const balance = decimal_column(payload.rows.map(balance_text));
-	const rows = new Map(payload.rows.map(row => [row, el('tr', { className: row.entry.inferred ? 'inferred' : '' }, [
-		el('td', { className: 'date' }, date_text(row.date)),
-		el('td', { className: 'description' }, row.description),
-		...(showAccount ? [el('td', { className: 'posting-account' },
-			route_link(row.entry.account, router.href({ ...route, accountId: row.entry.account, commodity })))] : []),
-		el('td', { className: 'amount' }, amount(row.entry.display)),
-		el('td', { className: 'balance' }, balance(balance_text(row))),
-	])]));
-	const body = el('tbody', {}, [...rows.values()]);
+	const balance = decimal_column(rows.map(balance_text));
+	const journal = location_for({ ...route, view: 'journal' });
+	function posting(row) {
+		const { entry } = row;
+		const link = journal + '#' + encodeURIComponent(record_id(row));
+		const description = route_link(row.description, link);
+		description.title = `View in journal · ${row.source}:${row.line}`;
+		return el('tr', { className: entry.inferred ? 'inferred' : '' }, [
+			el('td', { className: 'date' }, date_text(row.date)),
+			el('td', { className: 'description' }, description),
+			...(showAccount ? [el('td', { className: 'posting-account' }, account_link(entry.account, { ...route, commodity }))] : []),
+			el('td', { className: 'amount' }, amount(entry.display)),
+			el('td', { className: 'balance' }, balance(balance_text(row))),
+		]);
+	}
+	const body = el('tbody', {}, rows.map(posting));
 	const head = table_head([
 		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },
 		{ label: 'Description', compare: (a, b) => a.description.localeCompare(b.description, 'en') },
@@ -137,19 +96,42 @@ async function account_page(route) {
 		{ label: 'Balance', numeric: true, compare: (a, b) => compare_amounts(
 			{ amount: a.balance, commodity: a.entry.commodity }, { amount: b.balance, commodity: b.entry.commodity }
 		) },
-	], compare => body.replaceChildren(...payload.rows.toSorted(compare).map(row => rows.get(row))));
-	return {
-		file: payload.file,
-		context: route.accountId,
-		controls: range_filter(route, payload.commodities, commodity),
-		content: el('div', {}, [
-			...(chart ? [chart.content] : []),
-			rows.size
-				? el('div', { className: 'scroll' }, el('table', { className: 'register' }, [head, body]))
-				: empty('No entries.'),
-		]),
-		mount: chart?.mount,
-	};
+	], compare => body.replaceChildren(...rows.toSorted(compare).map(posting)));
+	return el('table', { className: 'register' }, [head, body]);
+}
+
+function valuation_chart(report, commodity, route) {
+	const labels = { opening: 'Opening', incoming: 'In', outgoing: 'Out', market: 'Market', closing: 'Closing' };
+	const section = el('section', { className: 'valuation', 'aria-label': 'Account valuation' },
+		el('dl', {}, Object.entries(labels).map(([key, label]) => el('div', { className: key }, [
+			el('dt', {}, label), el('dd', {}, report[key] + ' ' + commodity),
+		]))));
+	for (const [key, label] of [['missing', 'Unpriced'], ['at_cost', 'At cost'], ['unavailable', 'Price unavailable during this period']]) {
+		if (report[key].length) section.append(el('p', { className: 'chart-note' }, label + ' · ' + report[key].join(', ')));
+	}
+	if (report.rows.length) {
+		const host = el('div', { className: 'chart gush' });
+		section.append(host);
+		import('./gush.js')
+			.then(({ mount_gush }) => mount_gush(host, report, commodity, route))
+			.catch(error => host.replaceChildren(el('p', { className: 'alert' }, `Chart unavailable: ${error.message}`)));
+	}
+	return section;
+}
+
+function account_page(route, data) {
+	const { account, commodity, valuation } = data;
+	if (!account) return empty('Account not yet open at the end of this period.');
+	const page = el('div');
+	if (valuation) page.append(valuation_chart(valuation, commodity, route));
+	else if (commodity) page.append(el('p', { className: 'alert', role: 'alert' },
+		`Unknown reference commodity “${commodity}”. Choose a different one or clear the filters.`));
+	page.append(register_table(route, data));
+	page.append(el('div', { className: 'holdings' }, [
+		el('span', {}, account.open ? 'Holdings' : 'Holdings · Closed'),
+		el('div', { className: 'inventory' }, inventory(account)),
+	]));
+	return page;
 }
 
 export { accounts_page, account_page };

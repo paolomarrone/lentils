@@ -46,28 +46,8 @@ function location_for(route) {
 	return suffix ? `${path}?${suffix}` : path;
 }
 
-function create_router() {
-	let listener = () => {};
-	return {
-		current: () => parse_location(window.location),
-		href: location_for,
-		navigate(route, { replace = false } = {}) {
-			const next = location_for(route);
-			if (`${location.pathname}${location.search}` !== next) {
-				history[replace ? 'replaceState' : 'pushState'](null, '', next);
-			}
-			listener(parse_location(window.location));
-		},
-		visit(url) {
-			history.pushState(null, '', url);
-			listener(parse_location(window.location));
-		},
-		listen(handler) {
-			listener = handler;
-			window.addEventListener('popstate', () => listener(parse_location(window.location)));
-		},
-	};
+function record_id({ source, line }) {
+	return `record-${source}:${line}`;
 }
 
-export const router = create_router();
-export { parse_location, location_for };
+export { decode, parse_location, location_for, record_id };
