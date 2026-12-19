@@ -79,15 +79,30 @@ node zampone/zampone.js tests/test.lentils
 Open <http://127.0.0.1:3000> in a modern browser. Zampone runs locally and
 works offline. Keep the server on localhost because it has no authentication.
 
-- **Accounts** shows balances including subaccounts, initially as of the last date in the file.
-  Select a name to open its register or an underlined balance to inspect its lots.
+- **Accounts** shows balances including subaccounts. Set **To** for a snapshot.
+  Add **From** to compare the opening balance, net change and closing balance in each
+  original unit. Opening excludes the first day. Closing includes the last day.
+  Select a name or change to open the register for the same dates, or an underlined
+  balance to inspect its lots. Press `/` to focus the account search above the table.
+  It finds accounts inside collapsed branches and keeps the search as you change
+  periods. Escape restores the tree. A padlock marks a closed account.
   Use the minus sign beside a parent account to collapse its branch and the plus sign
   to reopen it. With a mouse, hover over the row to reveal the minus sign.
 - **Register** shows running balances in the original units. The summary and chart use
   the selected reference commodity. Select a description to find the transaction in the journal.
-- **Journal** shows all postings of each matching transaction. Hover over the date to
-  see its source file and line. Account links keep the selected date range.
-- Filters update automatically. Bookmark the resulting URL to return to the same view.
+- **Journal** shows all postings of each matching transaction. Type to find an account
+  or tag. Select one account (including its descendants) and any number of tags.
+  A transaction must have every selected tag. Click a tag in a transaction to add
+  or remove it from the filter. Hover over the date to see its source file and line.
+  Account links keep the selected date range.
+- **Month**, **Quarter** and **Year** select the calendar period containing **From**,
+  or **To** if only the end date is set. With both fields empty they use the latest
+  ledger date, ignoring commodity declarations. Choose a month or quarter and edit
+  the year to jump directly to another period. **Dates** lets you edit both endpoints.
+  Step backward or forward by a calendar period or, for custom ranges, by the number
+  of days selected.
+  Dates follow you between reports. Filters update automatically.
+  Bookmark the URL to return to the same period.
 - **Gush** mirrors the absolute balance around the center line. Color indicates its sign.
   Incoming and outgoing bars use a square-root scale to keep small movements visible.
   Scroll or pinch to zoom, then drag to pan. Bars regroup by month, week or day as you zoom.

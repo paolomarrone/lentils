@@ -6,30 +6,41 @@ const collapsed = new Set();
 
 function inventory(account, format = value => value) {
 	const amounts = account.balances.map(value => el('span', { className: 'units' }, format(value)));
-	if (!amounts.length) amounts.push('—');
-	if (!account.breakdown.length) return amounts;
+	if (!amounts.length) amounts.push(format('—'));
+	return with_lots(amounts, account.breakdown);
+}
+
+function with_lots(amounts, breakdown) {
+	if (!breakdown.length) return amounts;
 	return el('details', {}, [
 		el('summary', { title: 'Inventory and lots' }, el('span', {}, amounts)),
-		...account.breakdown.map(line => el('div', {}, line)),
+		...breakdown.map(line => el('div', {}, line)),
 	]);
 }
 
-function accounts_page(route, { accounts }) {
+function closed_icon() {
+	return el('span', { className: 'closed', role: 'img', 'aria-label': 'Closed account', tabindex: 0 });
+}
+
+function accounts_page(route, { accounts }, search) {
 	if (!accounts.length) return empty('No accounts.');
 	const children = new Map();
 	for (const { id, parent } of accounts) {
 		if (!children.has(parent)) children.set(parent, []);
 		children.get(parent).push(id);
 	}
-	const format = decimal_column(accounts.flatMap(account => account.balances));
-	const body = el('tbody');
+	const changes = accounts.flatMap(account => account.changes ?? []);
+	const opening = decimal_column(changes.map(row => row.opening));
+	const change = decimal_column(changes.map(row => row.change));
+	const balance = decimal_column(route.from ? changes.map(row => row.closing) : accounts.flatMap(account => account.balances));
+	const table = el('table', { className: route.from ? 'accounts comparison' : 'accounts' });
 	const rows = new Map();
 	for (const account of accounts) {
 		const { id } = account;
 		const parts = id.split(':');
-		const href = location_for({ view: 'account', accountId: id, to: route.at });
+		const href = location_for({ view: 'account', accountId: id, from: route.from, to: route.to });
 		const name = el('div', { className: 'account-name' }, route_link(parts.at(-1), href));
-		if (!account.open) name.append(el('span', { className: 'status' }, 'Closed'));
+		if (!account.open) name.append(closed_icon());
 		if (children.has(id)) {
 			const toggle = el('button', {
 				type: 'button', 'aria-label': 'Subaccounts of ' + id, 'aria-expanded': !collapsed.has(id),
@@ -43,29 +54,73 @@ function accounts_page(route, { accounts }) {
 			};
 			name.append(toggle);
 		}
-		rows.set(id, el('tr', { className: account.parent ? '' : 'root' }, [
-			el('td', { className: 'account', style: `--depth:${parts.length - 1}` }, name),
-			el('td', { className: 'inventory' }, inventory(account, format)),
-		]));
+		const body = el('tbody', { className: account.parent ? '' : 'root' });
+		const first = el('tr', {}, el('td', {
+			className: 'account', style: `--depth:${parts.length - 1}`, rowspan: account.changes?.length || 1,
+		}, name));
+		body.append(first);
+		if (!route.from) {
+			first.append(el('td', { className: 'inventory' }, inventory(account, balance.format)));
+		} else if (!account.changes.length) {
+			for (const column of [opening, change, balance]) {
+				first.append(el('td', { className: 'inventory' }, column.format('—')));
+			}
+		} else {
+			for (const [i, row] of account.changes.entries()) {
+				const line = i ? body.insertRow() : first;
+				const negative = row.change.startsWith('-');
+				const link = row.change === '0' ? '—' :
+					route_link([negative ? '' : '+', change.format(row.change)], href, negative ? 'decrease' : 'increase');
+				line.append(
+					el('td', { className: 'inventory' }, opening.format(row.opening)),
+					el('td', { className: 'inventory' }, link),
+					el('td', { className: 'inventory' }, with_lots(balance.format(row.closing), row.breakdown)),
+				);
+			}
+		}
+		rows.set(id, body);
 	}
 
-	function draw(parent = null) {
-		if (parent === null) body.replaceChildren();
-		for (const id of children.get(parent)) {
-			body.append(rows.get(id));
-			if (children.has(id) && !collapsed.has(id)) draw(id);
+	function draw() {
+		const text = search.value.trim().toLowerCase();
+		const matches = new Set();
+		if (text) {
+			// A parent is always opened before its children.
+			for (const { id, parent } of accounts.toReversed()) {
+				if (id.toLowerCase().includes(text) || matches.has(id)) {
+					matches.add(id);
+					matches.add(parent);
+				}
+			}
 		}
+
+		function branch(parent) {
+			for (const id of children.get(parent)) {
+				if (text && !matches.has(id)) continue;
+				table.append(rows.get(id));
+				if (children.has(id) && (text || !collapsed.has(id))) branch(id);
+			}
+		}
+
+		table.classList.toggle('filtering', !!text);
+		noMatches.hidden = !text || matches.size > 0;
+		for (const body of rows.values()) body.remove();
+		branch(null);
 	}
 
 	const head = table_head([
 		{ label: 'Account', compare: (a, b) => a.localeCompare(b, 'en') },
-		{ label: 'Balance', numeric: true },
+		...(route.from ? [{ label: 'Opening', numeric: opening }, { label: 'Change', numeric: change }] : []),
+		{ label: route.from ? 'Closing' : 'Balance', numeric: balance },
 	], compare => {
 		for (const group of children.values()) group.sort(compare);
 		draw();
 	});
+	search.oninput = draw;
+	const noMatches = el('caption', { className: 'empty' }, 'No matching accounts.');
+	table.append(noMatches, head);
 	draw();
-	return el('table', { className: 'accounts' }, [head, body]);
+	return table;
 }
 
 function register_table(route, { rows, commodity }) {
@@ -84,8 +139,8 @@ function register_table(route, { rows, commodity }) {
 			el('td', { className: 'date' }, date_text(row.date)),
 			el('td', { className: 'description' }, description),
 			...(showAccount ? [el('td', { className: 'posting-account' }, account_link(entry.account, { ...route, commodity }))] : []),
-			el('td', { className: 'amount' }, amount(entry.display)),
-			el('td', { className: 'balance' }, balance(balance_text(row))),
+			el('td', { className: 'amount' }, amount.format(entry.display)),
+			el('td', { className: 'balance' }, balance.format(balance_text(row))),
 		]);
 	}
 	const postings = new Map(rows.map(row => [row, posting(row)]));
@@ -94,8 +149,8 @@ function register_table(route, { rows, commodity }) {
 		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },
 		{ label: 'Description', compare: (a, b) => a.description.localeCompare(b.description, 'en') },
 		...(showAccount ? [{ label: 'Account', compare: (a, b) => a.entry.account.localeCompare(b.entry.account, 'en') }] : []),
-		{ label: 'Amount', numeric: true, compare: (a, b) => compare_amounts(a.entry, b.entry) },
-		{ label: 'Balance', numeric: true, compare: (a, b) => compare_amounts(
+		{ label: 'Amount', numeric: amount, compare: (a, b) => compare_amounts(a.entry, b.entry) },
+		{ label: 'Balance', numeric: balance, compare: (a, b) => compare_amounts(
 			{ amount: a.balance, commodity: a.entry.commodity }, { amount: b.balance, commodity: b.entry.commodity }
 		) },
 	], compare => body.append(...rows.toSorted(compare).map(row => postings.get(row))));
@@ -131,7 +186,7 @@ function account_page(route, data) {
 		`Unknown reference commodity “${commodity}”. Choose a different one or clear the filters.`));
 	page.append(table);
 	page.append(el('div', { className: 'holdings' }, [
-		el('span', {}, account.open ? 'Holdings' : 'Holdings · Closed'),
+		el('span', {}, account.open ? 'Holdings' : ['Holdings', closed_icon()]),
 		el('div', { className: 'inventory' }, inventory(account)),
 	]));
 	return page;

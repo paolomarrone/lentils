@@ -42,19 +42,19 @@ option "booking_method" "AVG"
     Assets:Cash -20 EUR
     Assets:Cash 25 USD @ 0.8 EUR
 
-2040-01-08 "Example average-cost purchase"
+2040-01-08 "Example average-cost purchase" #fund #buy
     Assets:Investments:Average 6 DEMOFUND {10 EUR}
     Assets:Cash -60 EUR
 
-2040-01-09 "Example average-cost addition"
+2040-01-09 "Example average-cost addition" #fund #buy
     Assets:Investments:Average 4 DEMOFUND {{60 EUR}}
     Assets:Cash -60 EUR
 
-2040-01-10 "Example FIFO purchase"
+2040-01-10 "Example FIFO purchase" #bond #buy
     Assets:Investments:FirstIn 3 DEMOBOND {20 EUR}
     Assets:Cash -60 EUR
 
-2040-01-11 "Example FIFO addition"
+2040-01-11 "Example FIFO addition" #bond #buy
     Assets:Investments:FirstIn 2 DEMOBOND {{60 EUR}}
     Assets:Cash -60 EUR
 
@@ -62,12 +62,12 @@ option "booking_method" "AVG"
     Assets:Investments:FirstIn -1 DEMOBOND {}
     Assets:Investments:Transferred 1 DEMOBOND {}
 
-2040-01-13 "Example average-cost sale"
+2040-01-13 "Example average-cost sale" #fund #sell
     Assets:Investments:Average -2 DEMOFUND {} @ 15 EUR
     Assets:Cash 30 EUR
     Income:CapitalGain
 
-2040-01-14 "Example FIFO sale"
+2040-01-14 "Example FIFO sale" #bond #sell
     Assets:Investments:FirstIn -3 DEMOBOND {} @@ 90 EUR
     Assets:Cash 89 EUR
     Expenses:Fees 1 EUR

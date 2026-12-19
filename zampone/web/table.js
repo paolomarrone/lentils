@@ -21,15 +21,18 @@ function decimal_column(values) {
 		fraction = Math.max(fraction, value.fraction.length);
 		suffix = Math.max(suffix, value.suffix.length);
 	}
-	return value => {
+	const suffixWidth = `${suffix}ch`;
+	function format(value) {
 		if (!value) return '';
+		if (value === '—') return el('span', { className: 'numeric', style: `--suffix:${suffixWidth}` }, value);
 		const part = parts.get(value);
-		return el('span', { className: 'decimal', style: `--fraction:${fraction}ch;--suffix:${suffix}ch` }, [
+		return el('span', { className: 'decimal', style: `--fraction:${fraction}ch;--suffix:${suffixWidth}` }, [
 			el('span', { className: 'whole' }, part.whole),
 			el('span', { className: 'fraction' }, part.fraction),
 			el('span', { className: 'suffix' }, part.suffix),
 		]);
-	};
+	}
+	return { format, suffixWidth };
 }
 
 function table_head(columns, sort) {
@@ -37,6 +40,7 @@ function table_head(columns, sort) {
 	let direction = 1;
 	const cells = columns.map(column => {
 		const cell = el('th', { scope: 'col', className: column.numeric ? 'numeric' : '' });
+		if (column.numeric) cell.style.setProperty('--suffix', column.numeric.suffixWidth);
 		if (!column.compare) {
 			cell.textContent = column.label;
 			return cell;

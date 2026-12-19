@@ -9,18 +9,53 @@
 </head>
 <body>
 	<header>
-		<a class="brand" data-route href="/accounts"><img src="/logo.svg" width="24" height="24" alt="">zampone</a>
-		<nav aria-label="Sections">
-			<a data-route data-view="accounts" href="/accounts">Accounts</a>
-			<a data-route data-view="journal" href="/journal">Journal</a>
-		</nav>
-		<span class="file" id="fileName"></span>
+		<div class="sections">
+			<a class="brand" data-route href="/accounts" aria-label="Zampone home"><img src="/logo.svg" width="24" height="24" alt=""></a>
+			<nav aria-label="Sections">
+				<a data-route data-view="accounts" href="/accounts" aria-label="Accounts">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M19 8V5a1 1 0 0 0-1.2-1L5 6.5a2.5 2.5 0 0 0-2 2.4V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2H4"/>
+						<path d="M21 12h-4a2 2 0 0 0 0 4h4"/>
+					</svg>
+				</a>
+				<a data-route data-view="journal" href="/journal" aria-label="Journal">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<rect x="4" y="3" width="16" height="18" rx="2"/>
+						<path d="M8 3v18m3.5-13h5m-5 4h4"/>
+					</svg>
+				</a>
+			</nav>
+		</div>
+		<form class="filters" id="filters">
+			<h1 id="context"></h1>
+			<label class="account-search" hidden>
+				<input id="accountSearch" type="search" placeholder="Search accounts" aria-label="Search accounts" aria-keyshortcuts="/" autocomplete="off">
+				<kbd>/</kbd>
+			</label>
+			<div class="period" id="period">
+				<div class="shortcuts" role="group" aria-label="Period">
+					<button type="button" value="Month">Month</button>
+					<button type="button" value="Quarter">Quarter</button>
+					<button type="button" value="Year">Year</button>
+					<button type="button" value="Dates">Dates</button>
+				</div>
+				<div class="stepper">
+					<button type="button" value="Previous" aria-label="Previous period">‹</button>
+					<div class="range">
+						<label><span>From</span><input type="date" name="from" aria-label="From"></label>
+						<label><span>To</span><input type="date" name="to" aria-label="To"></label>
+					</div>
+					<div class="calendar" hidden>
+						<select></select>
+						<input type="number" min="1" max="9999" aria-label="Year">
+					</div>
+					<button type="button" value="Next" aria-label="Next period">›</button>
+				</div>
+				<a class="clear" data-route hidden>Clear</a>
+			</div>
+			<div class="selection" id="selection"></div>
+		</form>
 	</header>
-	<form class="filters" id="filters">
-		<h1 id="context"></h1>
-		<div class="period" id="period"></div>
-		<div class="selection" id="selection"></div>
-	</form>
 	<main id="content" aria-live="polite"></main>
 	<script type="module" src="/app.js"></script>
 </body>

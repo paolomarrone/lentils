@@ -27,13 +27,9 @@ function empty(message) {
 	return el('p', { className: 'empty' }, message);
 }
 
-function date_input(name, value, label) {
-	return el('label', {}, [label, el('input', { type: 'date', name, value, title: label })]);
-}
-
 function date_text(value) {
 	if (value.endsWith('T00:00:00.000Z')) return value.slice(0, 10);
 	return value.slice(0, value.endsWith(':00.000Z') ? 16 : 19).replace('T', ' ');
 }
 
-export { el, route_link, account_link, empty, date_input, date_text };
+export { el, route_link, account_link, empty, date_text };

@@ -35,8 +35,10 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 			assert.match(html, /<script type="module" src="\/app\.js"><\/script>/);
 			assert.match(html, /<link rel="icon" href="\/logo\.svg" type="image\/svg\+xml" sizes="any">/);
 			assert.match(html, /<img src="\/logo\.svg" width="24" height="24" alt="">/);
-			assert.match(html, /data-view="accounts"/);
-			assert.match(html, /data-view="journal"/);
+			assert.match(html, /data-view="accounts"[^>]+aria-label="Accounts"/);
+			assert.match(html, /data-view="journal"[^>]+aria-label="Journal"/);
+			assert.match(html, /<header>[\s\S]*<form class="filters"[\s\S]*<\/header>/);
+			assert.doesNotMatch(html, /id="fileName"/);
 			assert.doesNotMatch(html, /https?:\/\//);
 		}
 
@@ -53,7 +55,7 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 			const asset = new URL(`./web/vendor/${family}.woff2`, import.meta.url);
 			assert.deepEqual(Buffer.from(await font.arrayBuffer()), readFileSync(asset));
 		}
-		for (const path of ['/accounts.js', '/journal.js', '/gush.js', '/table.js', '/big.mjs']) {
+		for (const path of ['/accounts.js', '/journal.js', '/period.js', '/gush.js', '/table.js', '/big.mjs']) {
 			const module = await fetch(base + path);
 			assert.equal(module.status, 200);
 			assert.match(module.headers.get('content-type'), /^text\/javascript/);
@@ -64,7 +66,7 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 
 test('zampone exposes account snapshots, registers, and journal records', async () => {
 	await with_server(async base => {
-		const accountsResponse = await fetch(`${base}/api/accounts?at=2040-01-09`);
+		const accountsResponse = await fetch(`${base}/api/accounts?to=2040-01-09`);
 		const accounts = await accountsResponse.json();
 		assert.equal(accountsResponse.status, 200);
 		assert.equal(accounts.file, 'test.lentils');
@@ -117,10 +119,69 @@ test('accounts default to the last statement date and respect an explicit date',
 	await with_server(async base => {
 		const latest = await (await fetch(base + '/api/accounts')).json();
 		assert.equal(latest.asOf, '2040-01-15');
-		const later = await (await fetch(base + '/api/accounts?at=2040-01-20')).json();
+		const later = await (await fetch(base + '/api/accounts?to=2040-01-20')).json();
 		assert.equal(later.asOf, '2040-01-20');
 		assert.deepEqual(later.accounts, latest.accounts);
 	});
+});
+
+test('accounts compare each unit across both inclusive dates and roll up internal transfers', async () => {
+	await with_server(async base => {
+		const response = await fetch(base + '/api/accounts?from=2040-01-07&to=2040-01-08');
+		const { accounts } = await response.json();
+		const changes = id => accounts.find(account => account.id === id).changes;
+		assert.deepEqual(changes('Assets'), [
+			{ opening: '0', change: '6', closing: '6 DEMOFUND', breakdown: ['6 DEMOFUND {10 EUR} (2040-01-08)'] },
+			{ opening: '990', change: '-80', closing: '910 EUR', breakdown: [] },
+			{ opening: '0', change: '25', closing: '25 USD', breakdown: [] },
+		]);
+		assert.deepEqual(changes('Assets:Bank'), [{ opening: '290', change: '0', closing: '290 EUR', breakdown: [] }]);
+		assert.deepEqual(changes('Income'), []);
+
+		const transfer = await (await fetch(base + '/api/accounts?from=2040-01-12&to=2040-01-12')).json();
+		const change = id => transfer.accounts.find(account => account.id === id).changes[0].change;
+		assert.equal(change('Assets:Investments'), '0');
+		assert.equal(change('Assets:Investments:FirstIn'), '-1');
+		assert.equal(change('Assets:Investments:Transferred'), '1');
+	});
+});
+
+test('comparisons keep exact decimals, new accounts and balances that drop to zero', async () => {
+	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
+	const file = join(directory, 'ledger.lentils');
+	try {
+		writeFileSync(file, `2040-01-01 open Assets
+2040-01-01 open Outside
+2040-01-01 "Opening"
+    Assets 9007199254740993.00000001 USD
+    Outside
+2040-01-02 open Assets:New
+2040-01-02 "Transfer"
+    Assets -9007199254740993.00000001 USD
+    Assets:New 9007199254740993 USD
+    Outside
+2040-01-02 23:59:59 "Empty"
+    Assets:New -9007199254740993 USD
+    Outside
+2040-01-03 "Later"
+    Assets:New 1 USD
+    Outside
+`);
+		await with_server(async base => {
+			const path = base + '/api/accounts?from=2040-01-02';
+			const { accounts } = await (await fetch(path + '&to=2040-01-02')).json();
+			assert.deepEqual(accounts[0].changes, [{
+				opening: '9007199254740993.00000001', change: '-9007199254740993.00000001', closing: '0 USD', breakdown: [],
+			}]);
+			const latest = await (await fetch(path)).json();
+			assert.equal(latest.accounts[0].changes[0].change, '-9007199254740992.00000001');
+			assert.deepEqual(latest.accounts.find(account => account.id === 'Assets:New').changes, [
+				{ opening: '0', change: '1', closing: '1 USD', breakdown: [] },
+			]);
+		}, file);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 });
 
 test('register inventory and account status reflect the end of the selected day', async () => {
@@ -149,7 +210,7 @@ test('commodity metadata does not change Zampone reports or transaction fields',
 	try {
 		writeFileSync(file, source);
 		await with_server(async base => {
-			const paths = ['/api/accounts?at=2000-01-03', '/api/journal', '/api/register/Wallet?commodity=EUR'];
+			const paths = ['/api/accounts?to=2000-01-03', '/api/journal', '/api/register/Wallet?commodity=EUR'];
 			const before = [];
 			for (const path of paths) {
 				const response = await fetch(base + path);
@@ -181,13 +242,15 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 		assert.equal(missing.status, 404);
 		assert.match((await missing.json()).error, /Unknown account/);
 
-		const invalid = await fetch(`${base}/api/accounts?at=2040-02-30`);
+		const invalid = await fetch(`${base}/api/accounts?to=2040-02-30`);
 		assert.equal(invalid.status, 400);
 		assert.match((await invalid.json()).error, /Invalid date/);
 
-		const reversed = await fetch(`${base}/api/journal?from=2040-01-02&to=2040-01-01`);
-		assert.equal(reversed.status, 400);
-		assert.match((await reversed.json()).error, /start date must not be later/i);
+		for (const report of ['accounts', 'journal', 'register/Assets']) {
+			const reversed = await fetch(`${base}/api/${report}?from=2040-01-02&to=2040-01-01`);
+			assert.equal(reversed.status, 400);
+			assert.match((await reversed.json()).error, /start date must not be later/i);
+		}
 
 		const malformed = await fetch(`${base}/api/register/%FF`);
 		assert.equal(malformed.status, 400);
@@ -234,6 +297,11 @@ include "records.lentils"
 				[{ account: 'Missing' }, []],
 				[{ tag: 'food' }, [0, 2, 3]],
 				[{ tag: '#food' }, [0, 2, 3]],
+				['tag=food&tag=%23work', [0, 3]],
+				['tag=work&tag=food&tag=work&tag=', [0, 3]],
+				['tag=food&tag=foodie', []],
+				['tag=food&tag=missing', []],
+				['tag=food&tag=work&account=Wallet&text=lunch&from=2000-01-05&to=2000-01-05', [3]],
 				[{ tag: 'foo' }, []],
 				[{ tag: '#FOOD' }, []],
 				[{ from: '2000-01-03', to: '2000-01-03' }, [1]],
@@ -311,23 +379,29 @@ test('account routes round-trip the shared date range and reference commodity', 
 	});
 });
 
-test('the accounts route keeps the snapshot date', () => {
-	const route = parse_location(new URL('http://localhost/accounts?at=2040-01-09'));
-	assert.equal(route.view, 'accounts');
-	assert.equal(location_for(route), '/accounts?at=2040-01-09');
+test('accounts keep the snapshot date or the comparison range when opening a register', () => {
+	for (const query of ['?to=2040-01-09', '?from=2040-01-01&to=2040-01-09', '?from=2040-01-02']) {
+		const route = parse_location(new URL('http://localhost/accounts' + query));
+		assert.equal(route.view, 'accounts');
+		assert.equal(location_for(route), '/accounts' + query);
+		assert.equal(location_for({ ...route, view: 'account', accountId: 'Assets' }), '/accounts/Assets' + query);
+	}
 });
 
 test('journal routes round-trip all filters, including URL-sensitive text and tags', () => {
 	const route = {
-		view: 'journal', text: 'Coffee & cake + 10%', accountId: 'Wallet:Card', tag: '#food',
+		view: 'journal', text: 'Coffee & cake + 10%', accountId: 'Wallet:Card', tags: ['#food', '#work'],
 		from: '2000-01-02', to: '2000-01-05',
 	};
 	const url = new URL(location_for(route), 'http://localhost');
 	assert.equal(url.pathname, '/journal');
 	assert.equal(url.hash, '');
+	assert.deepEqual(url.searchParams.getAll('tag'), route.tags);
 	assert.deepEqual(parse_location(url), route);
+	assert.deepEqual(parse_location(new URL('http://localhost/journal?tag=work&tag=%23work&tag=&tag=food')).tags,
+		['#work', '#food']);
 	assert.deepEqual(parse_location(new URL('http://localhost/journal')), {
-		view: 'journal', text: '', accountId: '', tag: '', from: '', to: '',
+		view: 'journal', text: '', accountId: '', tags: [], from: '', to: '',
 	});
 	assert.equal(location_for({ view: 'journal' }), '/journal');
 });

@@ -33,5 +33,11 @@ test('decimal alignment separates whole, fraction and suffix without rounding', 
 	assert.deepEqual(decimal_parts('1e-8 BTC'), { whole: '0', fraction: '.00000001', suffix: ' BTC' });
 	assert.deepEqual(decimal_parts('-1e+21 EUR'), { whole: '-1000000000000000000000', fraction: '', suffix: ' EUR' });
 	assert.deepEqual(decimal_parts('0'), { whole: '0', fraction: '', suffix: '' });
-	assert.equal(decimal_column([])(''), '');
+	assert.equal(decimal_column([]).format(''), '');
+});
+
+test('numeric headings reserve the widest unit and annotation, excluding fractional digits', () => {
+	const column = decimal_column(['-1.00000000001 USD', '5 FUND {12 EUR}', '10 GBP']);
+	assert.equal(column.suffixWidth, '14ch');
+	assert.equal(decimal_column(['0.123', '1']).suffixWidth, '0ch');
 });
