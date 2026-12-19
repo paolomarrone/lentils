@@ -10,6 +10,8 @@ import { inventory_lines, format_entry } from '../lentils-format.js';
 import { load } from '../lentils-load.js';
 import { register } from '../lentils-register.js';
 import { valuation_register } from '../lentils-value.js';
+import { account_totals, compare_values, difference, journal_totals, portfolio, valuations } from './reports.js';
+import { comparison_periods } from './web/period.js';
 import { journal_tags } from './web/router.js';
 
 const web = new URL('./web/', import.meta.url);
@@ -57,17 +59,14 @@ function date_range(url) {
 	return { fromDate, toDate };
 }
 
-function load_ledger(file, { fromDate, toDate } = {}) {
+function load_ledger(file, toDate) {
 	try {
 		const parsed = load(file);
 		const ledger = evaluate(parsed);
 		const snapshot = toDate && parsed.statements.at(-1)?.date >= toDate
 			? evaluate(parsed, { before: toDate }) : ledger;
-		const opening = fromDate && new Map(evaluate(parsed, { before: fromDate }).accounts.map(
-			account => [account.id, account.rolled.commodities]
-		));
 		const last = ledger.statements.findLast(statement => statement.type !== 'commodity');
-		return { ledger, snapshot, opening, latest: last?.date.toISOString().slice(0, 10) };
+		return { parsed, ledger, snapshot, latest: last?.date.toISOString().slice(0, 10) };
 	} catch (error) {
 		throw new HttpError(422, error.message);
 	}
@@ -135,6 +134,23 @@ function records_in_range(ledger, from, to) {
 	);
 }
 
+function journal_filter(query) {
+	const text = query.get('text')?.trim().toLowerCase();
+	const account = query.get('account');
+	const tags = journal_tags(query);
+	if (!text && !account && !tags.length) return;
+	return record => {
+		if (text && !record.info.slice(1, -1).toLowerCase().includes(text)) return false;
+		if (account && !record.entries.some(entry => includesAccount(account, entry.account))) return false;
+		const present = record.tags?.split(/\s+/) ?? [];
+		return tags.every(tag => present.includes(tag));
+	};
+}
+
+function account_names(ledger) {
+	return ledger.accounts.map(account => account.id).sort((a, b) => a.localeCompare(b, 'en'));
+}
+
 function ledger_commodities(ledger) {
 	const commodities = new Set();
 	for (const account of ledger.accounts) {
@@ -154,8 +170,19 @@ function ledger_commodities(ledger) {
 	return [...commodities];
 }
 
-function valuation(ledger, account, commodity, range) {
-	const report = valuation_register(ledger, account, commodity, range.fromDate, range.toDate);
+function valuation_settings(ledger, query) {
+	const currency = ledger.options.find(option => option.name === 'currency')?.value;
+	const commodities = ledger_commodities(ledger);
+	if (currency && !commodities.includes(currency)) commodities.unshift(currency);
+	const mode = query.get('mode') || (currency || query.get('commodity') ? 'market' : 'units');
+	if (!['units', 'cost', 'market'].includes(mode)) throw new HttpError(400, 'Unknown valuation mode.');
+	const firstLot = ledger.accounts.flatMap(account => Object.values(account.lots))[0]?.[0];
+	const commodity = query.get('commodity') || currency || firstLot?.cost_commodity || commodities[0] || '';
+	return { commodities, commodity, mode };
+}
+
+function valuation(ledger, account, commodity, range, mode) {
+	const report = valuation_register(ledger, account, commodity, range.fromDate, range.toDate, mode);
 	return {
 		opening: report.opening.toFixed(),
 		incoming: report.incoming.toFixed(),
@@ -163,6 +190,9 @@ function valuation(ledger, account, commodity, range) {
 		market: report.market.toFixed(),
 		closing: report.closing.toFixed(),
 		missing: report.missing,
+		residual: report.residual,
+		opening_residual: report.opening_residual,
+		opening_at_cost: report.opening_at_cost,
 		at_cost: report.at_cost,
 		unavailable: report.unavailable,
 		rows: report.rows.map(row => ({
@@ -176,52 +206,74 @@ function valuation(ledger, account, commodity, range) {
 }
 
 function api_response(file, url) {
+	const query = url.searchParams;
+	const report = query.get('report');
+	const range = date_range(url);
+	const { parsed, ledger, snapshot, latest } = load_ledger(file, url.pathname === '/api/journal' ? undefined : range.toDate);
+	const settings = valuation_settings(ledger, query);
+	const { commodity, commodities, mode } = settings;
+	const base = { file: basename(file), asOf: latest, ...settings };
 	if (url.pathname === '/api/accounts') {
-		const { snapshot, opening, latest } = load_ledger(file, date_range(url));
-		return {
-			file: basename(file),
-			asOf: url.searchParams.get('to') || latest,
-			accounts: snapshot.accounts.map(account => serialize_account(account, opening)),
-		};
+		base.asOf = query.get('to') || latest;
+		if (report === 'compare') {
+			const periods = comparison_periods({ from: query.get('from'), to: query.get('to') }, latest);
+			const accounts = mode === 'units' ? account_totals(snapshot.accounts, records_in_range(snapshot), periods)
+				: compare_values(snapshot, periods, settings);
+			return { ...base, periods, accounts };
+		}
+		if (report === 'holdings') {
+			return { ...base, accounts: account_names(ledger), positions: portfolio(snapshot, commodity) };
+		}
+		if (mode !== 'units') {
+			const cutoffs = range.fromDate ? [range.fromDate, range.toDate] : [range.toDate];
+			const values = valuations(snapshot, cutoffs, settings);
+			const accounts = snapshot.accounts.map(account => {
+				const start = range.fromDate && values[0].get(account.id);
+				const end = values.at(-1).get(account.id);
+				return {
+					...serialize_account(account), opening: start, closing: end,
+					change: range.fromDate && difference(start, end),
+				};
+			});
+			return { ...base, accounts };
+		}
+		const opening = range.fromDate && new Map(evaluate(parsed, { before: range.fromDate }).accounts.map(
+			account => [account.id, account.rolled.commodities]
+		));
+		return { ...base, accounts: snapshot.accounts.map(account => serialize_account(account, opening)) };
 	}
 	if (url.pathname === '/api/journal') {
-		const range = date_range(url);
-		const { ledger, latest } = load_ledger(file);
-		const text = (url.searchParams.get('text') ?? '').trim().toLowerCase();
-		const account = url.searchParams.get('account') ?? '';
-		const tags = journal_tags(url.searchParams);
-		return {
-			file: basename(file), asOf: latest,
-			accounts: ledger.accounts.map(account => account.id).sort((a, b) => a.localeCompare(b, 'en')),
-			tags: [...new Set(ledger.statements.flatMap(record => record.tags?.split(/\s+/) ?? []))]
-				.sort((a, b) => a.localeCompare(b, 'en')),
-			records: records_in_range(ledger, range.fromDate, range.toDate).map(serialize_record).filter(record =>
-				(!text || record.description.toLowerCase().includes(text)) &&
-				(!account || record.entries.some(entry => includesAccount(account, entry.account))) &&
-				tags.every(tag => record.tags.includes(tag))
-			),
-		};
+		const matches = journal_filter(query);
+		const records = records_in_range(ledger, range.fromDate, range.toDate).filter(record => !matches || matches(record));
+		base.accounts = account_names(ledger);
+		base.tags = [...new Set(ledger.statements.flatMap(record => record.tags?.split(/\s+/) ?? []))]
+			.sort((a, b) => a.localeCompare(b, 'en'));
+		if (report === 'totals') return { ...base, totals: journal_totals(ledger, records, query.get('account'), settings) };
+		return { ...base, records: records.map(serialize_record) };
 	}
 	if (url.pathname.startsWith('/api/register/')) {
 		const accountId = decodeURIComponent(url.pathname.slice('/api/register/'.length));
-		const range = date_range(url);
-		const { ledger, snapshot, latest } = load_ledger(file, { toDate: range.toDate });
 		const account = snapshot.accounts.find(current => current.id === accountId);
 		if (!account && !ledger.accounts.some(current => current.id === accountId)) {
 			throw new HttpError(404, `Unknown account: ${accountId}`);
 		}
-		const commodities = ledger_commodities(ledger);
-		const commodity = url.searchParams.get('commodity') || commodities[0] || '';
+		const units = account ? Object.keys(account.rolled.commodities) : [];
+		const unit = [query.get('unit'), commodity].find(item => units.includes(item)) || units[0];
+		const quote = mode === 'units' ? unit : commodity;
+		const matches = journal_filter(query);
+		const selected = matches && new Set(records_in_range(ledger, range.fromDate, range.toDate)
+			.filter(matches).flatMap(record => record.entries));
 		return {
-			file: basename(file), asOf: latest, account: account ? serialize_account(account) : null,
-			commodities, commodity,
-			valuation: commodities.includes(commodity) ? valuation(ledger, accountId, commodity, range) : null,
+			...base, units, quote, account: account ? serialize_account(account) : null,
+			accounts: account_names(ledger),
+			valuation: commodities.includes(quote) ? valuation(ledger, accountId, quote, range, mode) : null,
 			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
 				source: row.source,
 				line: row.line,
 				date: row.date.toISOString(),
 				description: row.info.slice(1, -1),
 				entry: serialize_entry(row.entry),
+				match: selected?.has(row.entry),
 				balance: row.balance.toFixed(),
 			})),
 		};

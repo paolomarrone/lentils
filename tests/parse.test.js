@@ -376,3 +376,14 @@ test('parse rejects malformed or incomplete cost annotations', () => {
 		assertMessage(() => parseLedger(`2000-01-01 "bad"\nAssets 1 ABC ${annotation}`), /Parsing error at line 2/);
 	}
 });
+
+test('currency is a single optional reporting preference, independent of booking', () => {
+	const source = 'option "currency" "EUR"\noption "booking_method" "FIFO"\n2000-01-01 open A';
+	const ledger = evaluateLedger(source);
+	assert.deepEqual(ledger.options, [
+		{ name: 'currency', value: 'EUR' }, { name: 'booking_method', value: 'FIFO' },
+	]);
+	assert.equal(ledger.accounts[0].booking_method, 'FIFO');
+	assert.throws(() => parseLedger(source + '\noption "currency" "USD"'), /duplicated option: currency/);
+	assert.throws(() => parseLedger('option "currency" "two words"'), /Invalid line/);
+});

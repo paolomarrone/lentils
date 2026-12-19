@@ -87,6 +87,7 @@ const grammar = (() => {
 	return new RegExp(
 		`^${property}${endline}|` +
 		`^(option${s}"booking_method"${s}"(?<option_booking_method>${booking})")${endline}|` +
+		`^(option${s}"currency"${s}"(?<option_currency>${commodity})")${endline}|` +
 		`^((?<date>${date})${s}` +
 			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
@@ -149,11 +150,10 @@ function parseLines(lines) {
 				continue;
 			}
 
-			if (groups.option_booking_method) {
-				const option = {
-					name: 'booking_method',
-					value: groups.option_booking_method,
-				};
+			if (groups.option_booking_method || groups.option_currency) {
+				const option = groups.option_currency
+					? { name: 'currency', value: groups.option_currency }
+					: { name: 'booking_method', value: groups.option_booking_method };
 
 				if (options.some(current => current.name === option.name)) {
 					throw new Error(`duplicated option: ${option.name}`);

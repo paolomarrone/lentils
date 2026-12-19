@@ -1,4 +1,4 @@
-import { location_for } from './router.js';
+import { accounts_route, location_for } from './router.js';
 
 function el(tag, props = {}, content) {
 	const node = document.createElement(tag);
@@ -15,8 +15,8 @@ function route_link(label, href, className = '') {
 	return el('a', { href, 'data-route': '', className }, label);
 }
 
-function account_link(accountId, { from, to, commodity }) {
-	const href = location_for({ view: 'account', accountId, from, to, commodity });
+function account_link(accountId, route) {
+	const href = location_for(accounts_route(route, accountId));
 	const parts = accountId.split(':');
 	const link = route_link(parts.shift(), href);
 	for (const part of parts) link.append(':', el('wbr'), part);

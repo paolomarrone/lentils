@@ -56,7 +56,7 @@ function draw_gush(host, report, commodity, { from, to }, table, view) {
 	const { rows } = report;
 	const { selected } = view;
 	const byId = new Map(rows.map(row => [record_id(row), row]));
-	const postings = d3.select(table).selectAll('tbody tr');
+	const postings = d3.select(table).selectAll('tr[data-record]');
 	const start = from ? new Date(from) : d3.utcDay.floor(new Date(rows[0].date));
 	const end = d3.utcDay.offset(new Date(to || rows.at(-1).date.slice(0, 10)), 1);
 	const x = d3.scaleUtc().domain([start, end]).range([margin.left, width - margin.right]);

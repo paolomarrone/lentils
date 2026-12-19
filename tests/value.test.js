@@ -342,3 +342,45 @@ test('positive total prices are valid even when their derived unit price rounds 
 	assert.equal(report.closing.toString(), '1');
 	assert.equal(report.market.toString(), '0');
 });
+
+test('cost tracks remaining lots but converts uncosted cash at current rates', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open A
+		2000-01-01 open B
+		2000-01-02 "cash"
+			A 10 USD @ 2 EUR
+			B
+		2000-01-03 "buy"
+			A 3 FUND {{60 EUR}}
+			B
+		2000-01-04 "sell"
+			A -1 FUND {} @ 40 EUR
+			B
+		2000-01-05 price USD 3 EUR
+	`));
+	const cost = valuation_register(ledger, 'A', 'EUR', new Date('2000-01-04'), undefined, 'cost');
+	assert.equal(cost.opening.toFixed(), '80');
+	assert.equal(cost.outgoing.toFixed(), '20');
+	assert.equal(cost.closing.toFixed(), '70');
+	assert.equal(cost.market.toFixed(), '10');
+	assert.equal(valuation_register(ledger, 'A', 'EUR').closing.toFixed(), '110');
+	const units = valuation_register(ledger, 'A', 'FUND', undefined, undefined, 'units');
+	assert.deepEqual(units.rows.map(row => row.after.toFixed()), ['3', '2']);
+});
+
+test('missing conversions preserve the exact unconverted remainder', () => {
+	const ledger = evaluate(parse(`
+		2000-01-01 open A
+		2000-01-01 open B
+		2000-01-02 "buy"
+			A 1 FUND {12 EUR}
+			B
+		2000-01-03 "more"
+			A 0.000000000000000000002 FUND
+			B
+	`));
+	const report = valuation_register(ledger, 'A', 'EUR');
+	assert.equal(report.closing.toFixed(), '12');
+	assert.deepEqual(report.residual, ['0.000000000000000000002 FUND']);
+	assert.deepEqual(report.at_cost, ['FUND']);
+});

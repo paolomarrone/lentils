@@ -4,13 +4,21 @@ import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { create_zampone } from './zampone.js';
-import { location_for, parse_location } from './web/router.js';
+import { accounts_route, journal_route, location_for, parse_location } from './web/router.js';
 
 const ledger = fileURLToPath(new URL('../tests/test.lentils', import.meta.url));
+
+function temporary_ledger(t, source) {
+	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	const file = join(directory, 'ledger.lentils');
+	writeFileSync(file, source);
+	return file;
+}
 
 async function with_server(run, file = ledger) {
 	const server = create_zampone(file);
@@ -127,7 +135,7 @@ test('accounts default to the last statement date and respect an explicit date',
 
 test('accounts compare each unit across both inclusive dates and roll up internal transfers', async () => {
 	await with_server(async base => {
-		const response = await fetch(base + '/api/accounts?from=2040-01-07&to=2040-01-08');
+		const response = await fetch(base + '/api/accounts?mode=units&from=2040-01-07&to=2040-01-08');
 		const { accounts } = await response.json();
 		const changes = id => accounts.find(account => account.id === id).changes;
 		assert.deepEqual(changes('Assets'), [
@@ -138,7 +146,7 @@ test('accounts compare each unit across both inclusive dates and roll up interna
 		assert.deepEqual(changes('Assets:Bank'), [{ opening: '290', change: '0', closing: '290 EUR', breakdown: [] }]);
 		assert.deepEqual(changes('Income'), []);
 
-		const transfer = await (await fetch(base + '/api/accounts?from=2040-01-12&to=2040-01-12')).json();
+		const transfer = await (await fetch(base + '/api/accounts?mode=units&from=2040-01-12&to=2040-01-12')).json();
 		const change = id => transfer.accounts.find(account => account.id === id).changes[0].change;
 		assert.equal(change('Assets:Investments'), '0');
 		assert.equal(change('Assets:Investments:FirstIn'), '-1');
@@ -146,11 +154,8 @@ test('accounts compare each unit across both inclusive dates and roll up interna
 	});
 });
 
-test('comparisons keep exact decimals, new accounts and balances that drop to zero', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
-	const file = join(directory, 'ledger.lentils');
-	try {
-		writeFileSync(file, `2040-01-01 open Assets
+test('comparisons keep exact decimals, new accounts and balances that drop to zero', async t => {
+	const file = temporary_ledger(t, `2040-01-01 open Assets
 2040-01-01 open Outside
 2040-01-01 "Opening"
     Assets 9007199254740993.00000001 USD
@@ -167,21 +172,18 @@ test('comparisons keep exact decimals, new accounts and balances that drop to ze
     Assets:New 1 USD
     Outside
 `);
-		await with_server(async base => {
-			const path = base + '/api/accounts?from=2040-01-02';
-			const { accounts } = await (await fetch(path + '&to=2040-01-02')).json();
-			assert.deepEqual(accounts[0].changes, [{
-				opening: '9007199254740993.00000001', change: '-9007199254740993.00000001', closing: '0 USD', breakdown: [],
-			}]);
-			const latest = await (await fetch(path)).json();
-			assert.equal(latest.accounts[0].changes[0].change, '-9007199254740992.00000001');
-			assert.deepEqual(latest.accounts.find(account => account.id === 'Assets:New').changes, [
-				{ opening: '0', change: '1', closing: '1 USD', breakdown: [] },
-			]);
-		}, file);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
+	await with_server(async base => {
+		const path = base + '/api/accounts?from=2040-01-02';
+		const { accounts } = await (await fetch(path + '&to=2040-01-02')).json();
+		assert.deepEqual(accounts[0].changes, [{
+			opening: '9007199254740993.00000001', change: '-9007199254740993.00000001', closing: '0 USD', breakdown: [],
+		}]);
+		const latest = await (await fetch(path)).json();
+		assert.equal(latest.accounts[0].changes[0].change, '-9007199254740992.00000001');
+		assert.deepEqual(latest.accounts.find(account => account.id === 'Assets:New').changes, [
+			{ opening: '0', change: '1', closing: '1 USD', breakdown: [] },
+		]);
+	}, file);
 });
 
 test('register inventory and account status reflect the end of the selected day', async () => {
@@ -198,26 +200,23 @@ test('register inventory and account status reflect the end of the selected day'
 	});
 });
 
-test('commodity metadata does not change Zampone reports or transaction fields', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
-	const file = join(directory, 'ledger.lentils');
+test('commodity metadata does not change Zampone reports or transaction fields', async t => {
 	const source = `2000-01-01 open Wallet
 2000-01-01 open Outside
 2000-01-02 "Opening" #example
     Wallet 10 EUR
     Outside
 `;
-	try {
-		writeFileSync(file, source);
-		await with_server(async base => {
-			const paths = ['/api/accounts?to=2000-01-03', '/api/journal', '/api/register/Wallet?commodity=EUR'];
-			const before = [];
-			for (const path of paths) {
-				const response = await fetch(base + path);
-				assert.equal(response.status, 200);
-				before.push(await response.json());
-			}
-			writeFileSync(file, source + `2000-01-03 commodity EUR
+	const file = temporary_ledger(t, source);
+	await with_server(async base => {
+		const paths = ['/api/accounts?to=2000-01-03', '/api/journal', '/api/register/Wallet?commodity=EUR'];
+		const before = [];
+		for (const path of paths) {
+			const response = await fetch(base + path);
+			assert.equal(response.status, 200);
+			before.push(await response.json());
+		}
+		writeFileSync(file, source + `2000-01-03 commodity EUR
     name: "Euro"
     tags: "#not-a-transaction"
     price: "999"
@@ -225,15 +224,12 @@ test('commodity metadata does not change Zampone reports or transaction fields',
     yahoo: "not-a-provider-symbol"
     source: "not-a-source-file"
 `);
-			for (const [i, path] of paths.entries()) {
-				const response = await fetch(base + path);
-				assert.equal(response.status, 200);
-				assert.deepEqual(await response.json(), before[i]);
-			}
-		}, file);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
+		for (const [i, path] of paths.entries()) {
+			const response = await fetch(base + path);
+			assert.equal(response.status, 200);
+			assert.deepEqual(await response.json(), before[i]);
+		}
+	}, file);
 });
 
 test('zampone returns JSON errors for invalid API requests', async () => {
@@ -258,18 +254,15 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 	});
 });
 
-test('journal filters compose without hiding counterpart postings or changing filter choices', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
-	const file = join(directory, 'ledger.lentils');
-	try {
-		writeFileSync(file, `2000-01-01 open Wallet
+test('journal filters compose without hiding counterpart postings or changing filter choices', async t => {
+	const file = temporary_ledger(t, `2000-01-01 open Wallet
 2000-01-01 open Wallet:Card
 2000-01-01 open WalletExtra
 2000-01-01 open Outside
 include "records.lentils"
 2000-01-06 close Wallet:Card
 `);
-		writeFileSync(join(directory, 'records.lentils'), `2000-01-02 "Coffee & cake" #food #work
+	writeFileSync(join(dirname(file), 'records.lentils'), `2000-01-02 "Coffee & cake" #food #work
     Wallet -3.50 EUR
     Outside
 2000-01-03 23:59:59 "Coffee beans" #foodie
@@ -282,51 +275,48 @@ include "records.lentils"
     Wallet:Card -11 EUR
     Outside 11 EUR
 `);
-		await with_server(async base => {
-			const descriptions = ['Coffee & cake', 'Coffee beans', 'COFFEE extras', 'Lunch [.*]'];
-			for (const [filters, indices] of [
-				[{}, [0, 1, 2, 3]],
-				[{ text: ' cOfFeE ' }, [0, 1, 2]],
-				[{ text: 'Outside' }, []],
-				[{ text: '[.*]' }, [3]],
-				[{ account: 'Wallet' }, [0, 1, 3]],
-				[{ account: 'Wallet:Card' }, [1, 3]],
-				[{ account: 'WalletExtra' }, [2]],
-				[{ text: 'cake', account: 'Outside' }, [0]],
-				[{ account: 'Wall' }, []],
-				[{ account: 'Missing' }, []],
-				[{ tag: 'food' }, [0, 2, 3]],
-				[{ tag: '#food' }, [0, 2, 3]],
-				['tag=food&tag=%23work', [0, 3]],
-				['tag=work&tag=food&tag=work&tag=', [0, 3]],
-				['tag=food&tag=foodie', []],
-				['tag=food&tag=missing', []],
-				['tag=food&tag=work&account=Wallet&text=lunch&from=2000-01-05&to=2000-01-05', [3]],
-				[{ tag: 'foo' }, []],
-				[{ tag: '#FOOD' }, []],
-				[{ from: '2000-01-03', to: '2000-01-03' }, [1]],
-				[{ text: 'coffee', account: 'Wallet', tag: '#food', from: '2000-01-02', to: '2000-01-05' }, [0]],
-				[{ text: 'coffee', account: 'Wallet', tag: '#food', from: '2000-01-03' }, []],
-			]) {
-				const query = new URLSearchParams(filters);
-				const response = await fetch(`${base}/api/journal?${query}`);
-				assert.equal(response.status, 200, query.toString());
-				const payload = await response.json();
-				assert.deepEqual(payload.records.map(record => record.description), indices.map(index => descriptions[index]), query.toString());
-				assert.deepEqual(payload.accounts, ['Outside', 'Wallet', 'Wallet:Card', 'WalletExtra']);
-				assert.deepEqual(payload.tags, ['#food', '#foodie', '#work']);
-				for (const [position, record] of payload.records.entries()) {
-					assert.equal(record.source, 'records.lentils');
-					assert.equal(record.line, indices[position] * 3 + 1);
-					assert.equal(record.entries.length, 2);
-					assert.equal(record.entries[1].account, 'Outside');
-					assert.equal(record.entries[1].inferred, indices[position] === 0);
-				}
+	await with_server(async base => {
+		const descriptions = ['Coffee & cake', 'Coffee beans', 'COFFEE extras', 'Lunch [.*]'];
+		for (const [filters, indices] of [
+			[{}, [0, 1, 2, 3]],
+			[{ text: ' cOfFeE ' }, [0, 1, 2]],
+			[{ text: 'Outside' }, []],
+			[{ text: '[.*]' }, [3]],
+			[{ account: 'Wallet' }, [0, 1, 3]],
+			[{ account: 'Wallet:Card' }, [1, 3]],
+			[{ account: 'WalletExtra' }, [2]],
+			[{ text: 'cake', account: 'Outside' }, [0]],
+			[{ account: 'Wall' }, []],
+			[{ account: 'Missing' }, []],
+			[{ tag: 'food' }, [0, 2, 3]],
+			[{ tag: '#food' }, [0, 2, 3]],
+			['tag=food&tag=%23work', [0, 3]],
+			['tag=work&tag=food&tag=work&tag=', [0, 3]],
+			['tag=food&tag=foodie', []],
+			['tag=food&tag=missing', []],
+			['tag=food&tag=work&account=Wallet&text=lunch&from=2000-01-05&to=2000-01-05', [3]],
+			[{ tag: 'foo' }, []],
+			[{ tag: '#FOOD' }, []],
+			[{ from: '2000-01-03', to: '2000-01-03' }, [1]],
+			[{ text: 'coffee', account: 'Wallet', tag: '#food', from: '2000-01-02', to: '2000-01-05' }, [0]],
+			[{ text: 'coffee', account: 'Wallet', tag: '#food', from: '2000-01-03' }, []],
+		]) {
+			const query = new URLSearchParams(filters);
+			const response = await fetch(`${base}/api/journal?${query}`);
+			assert.equal(response.status, 200, query.toString());
+			const payload = await response.json();
+			assert.deepEqual(payload.records.map(record => record.description), indices.map(index => descriptions[index]), query.toString());
+			assert.deepEqual(payload.accounts, ['Outside', 'Wallet', 'Wallet:Card', 'WalletExtra']);
+			assert.deepEqual(payload.tags, ['#food', '#foodie', '#work']);
+			for (const [position, record] of payload.records.entries()) {
+				assert.equal(record.source, 'records.lentils');
+				assert.equal(record.line, indices[position] * 3 + 1);
+				assert.equal(record.entries.length, 2);
+				assert.equal(record.entries[1].account, 'Outside');
+				assert.equal(record.entries[1].inferred, indices[position] === 0);
 			}
-		}, file);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
+		}
+	}, file);
 });
 
 test('malformed request targets do not crash the HTTP server', async () => {
@@ -342,27 +332,21 @@ test('malformed request targets do not crash the HTTP server', async () => {
 	});
 });
 
-test('reference commodities include currencies used only by cost and price annotations', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
-	const file = join(directory, 'ledger.lentils');
-	try {
-		writeFileSync(file, `
-			2000-01-01 open Holdings
-			2000-01-01 open Outside
-			2000-01-02 "purchase"
-				Holdings 1 FUND {10 EUR}
-				Outside -10 USD @ 1 EUR
-		`);
-		await with_server(async base => {
-			const register = await (await fetch(`${base}/api/register/Holdings?commodity=EUR`)).json();
-			assert.ok(register.commodities.includes('EUR'));
-			const report = register.valuation;
-			assert.equal(report.closing, '10');
-			assert.deepEqual(report.at_cost, ['FUND']);
-		}, file);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
+test('reference commodities include currencies used only by cost and price annotations', async t => {
+	const file = temporary_ledger(t, `
+		2000-01-01 open Holdings
+		2000-01-01 open Outside
+		2000-01-02 "purchase"
+			Holdings 1 FUND {10 EUR}
+			Outside -10 USD @ 1 EUR
+	`);
+	await with_server(async base => {
+		const register = await (await fetch(`${base}/api/register/Holdings?commodity=EUR`)).json();
+		assert.ok(register.commodities.includes('EUR'));
+		const report = register.valuation;
+		assert.equal(report.closing, '10');
+		assert.deepEqual(report.at_cost, ['FUND']);
+	}, file);
 });
 
 test('account routes round-trip the shared date range and reference commodity', () => {
@@ -406,11 +390,8 @@ test('journal routes round-trip all filters, including URL-sensitive text and ta
 	assert.equal(location_for({ view: 'journal' }), '/journal');
 });
 
-test('register and valuation use the same exact amounts and respect the requested currency', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'zampone-'));
-	const file = join(directory, 'ledger.lentils');
-	try {
-		writeFileSync(file, `2040-01-01 open Assets
+test('register and valuation use the same exact amounts and respect the requested currency', async t => {
+	const file = temporary_ledger(t, `2040-01-01 open Assets
 2040-01-01 open Equity
 2040-01-01 08:15:12 "first"
     Assets 0.00000001 BTC
@@ -422,21 +403,244 @@ test('register and valuation use the same exact amounts and respect the requeste
     Assets 9007199254740993 BTC
     Equity
 `);
-		await with_server(async base => {
-			const path = base + '/api/register/Assets';
-			const first = await (await fetch(path + '?to=2040-01-01')).json();
-			assert.equal(first.commodity, 'BTC');
-			assert.equal(first.valuation.closing, '0.00000003');
-			assert.equal(first.valuation.rows[1].after, first.rows[1].balance);
-			assert.equal(first.valuation.rows[1].flow, '0.00000002');
-			const all = await (await fetch(path)).json();
-			assert.equal(all.valuation.closing, '9007199254740993.00000003');
-			const unknown = await (await fetch(path + '?commodity=EUR')).json();
-			assert.equal(unknown.commodity, 'EUR');
-			assert.equal(unknown.valuation, null);
-			assert.deepEqual(unknown.rows, all.rows);
-		}, file);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
+	await with_server(async base => {
+		const path = base + '/api/register/Assets';
+		const first = await (await fetch(path + '?to=2040-01-01')).json();
+		assert.equal(first.commodity, 'BTC');
+		assert.equal(first.valuation.closing, '0.00000003');
+		assert.equal(first.valuation.rows[1].after, first.rows[1].balance);
+		assert.equal(first.valuation.rows[1].flow, '0.00000002');
+		const all = await (await fetch(path)).json();
+		assert.equal(all.valuation.closing, '9007199254740993.00000003');
+		const unknown = await (await fetch(path + '?commodity=EUR')).json();
+		assert.equal(unknown.commodity, 'EUR');
+		assert.equal(unknown.valuation, null);
+		assert.deepEqual(unknown.rows, all.rows);
+	}, file);
+});
+
+test('journal context survives a different register, the account tree and a reload', () => {
+	const journal = {
+		view: 'journal', text: 'COFFEE & cake', tags: ['#food', '#work'], accountId: 'Expenses',
+		from: '2040-01-01', to: '2040-01-31',
+	};
+	const reload = route => parse_location(new URL(location_for(route), 'http://localhost'));
+	const account = reload(accounts_route(journal, 'Card'));
+	assert.equal(account.accountId, 'Card');
+	assert.deepEqual(reload(journal_route(account)), journal);
+	const tree = reload({ ...accounts_route(account), report: 'compare' });
+	assert.equal(tree.report, 'compare');
+	assert.deepEqual(reload(journal_route(tree)), journal);
+	assert.equal(reload({ ...journal, report: 'totals' }).report, 'totals');
+});
+
+test('journal context marks matching entries without filtering the register or its valuation', async () => {
+	await with_server(async base => {
+		const path = base + '/api/register/Assets:Cash?from=2040-01-08&to=2040-01-14';
+		const full = await (await fetch(path)).json();
+		const result = await (await fetch(path + '&tag=buy&tag=fund&account=Assets:Investments&text=average')).json();
+		assert.deepEqual(result.rows.map(row => row.match), [true, true, false, false, false, false]);
+		assert.deepEqual(result.rows.map(({ match, ...row }) => row), full.rows);
+		assert.deepEqual(result.valuation, full.valuation);
+		assert.ok(result.accounts.includes('Assets:Bank:Checking'));
+	});
+});
+
+test('journal totals respect filters, account boundaries and native units', async () => {
+	await with_server(async base => {
+		const path = base + '/api/journal?mode=units&report=totals&tag=buy&tag=fund&text=Average';
+		const all = await (await fetch(path)).json();
+		assert.deepEqual(all.totals.find(account => account.id === 'Assets').totals, [
+			{ unit: 'DEMOFUND', values: ['10'] }, { unit: 'EUR', values: ['-120'] },
+		]);
+		const result = await (await fetch(path + '&account=Assets:Investments&to=2040-01-08')).json();
+		assert.deepEqual(result.totals.map(account => account.id), ['Assets:Investments', 'Assets:Investments:Average']);
+		assert.equal(result.totals[0].parent, null);
+		assert.deepEqual(result.totals[0].totals, [{ unit: 'DEMOFUND', values: ['6'] }]);
+		assert.deepEqual((await (await fetch(path + '&tag=sell')).json()).totals, []);
+	});
+});
+
+test('comparison separates inactive periods from zero net transfers and includes the last second', async t => {
+	const file = temporary_ledger(t, `2039-12-01 open Wallet
+2039-12-01 open Wallet:Card
+2039-12-01 open Other
+2039-12-31 "Opening"
+    Wallet 9007199254740993.00000001 USD
+    Other
+2040-02-29 23:59:59 "Transfer"
+    Wallet -2 USD
+    Wallet:Card
+2040-03-01 "Next month"
+    Wallet:Card 1 USD
+    Other
+2040-03-13 "Later"
+    Wallet 20 USD
+    Other
+`);
+	await with_server(async base => {
+		const result = await (await fetch(base + '/api/accounts?report=compare&to=2040-03-12')).json();
+		const amounts = id => result.accounts.find(account => account.id === id).totals[0].values;
+		assert.deepEqual(amounts('Wallet'), ['9007199254740993.00000001', null, '0', '1']);
+		assert.deepEqual(amounts('Wallet:Card'), [null, null, '2', '1']);
+		assert.equal(result.periods.at(-1).to, '2040-03-12');
+	}, file);
+});
+
+test('holdings aggregate remaining lots once across accounts and use only prices known at the cutoff', async () => {
+	await with_server(async base => {
+		const path = base + '/api/accounts?report=holdings';
+		const early = await (await fetch(path + '&to=2040-01-09')).json();
+		assert.deepEqual(early.positions, [{
+			unit: 'DEMOFUND', quantity: '10', accounts: ['Assets:Investments:Average'],
+			cost: '120', value: null, gain: null,
+		}]);
+		const result = await (await fetch(path + '&from=2040-01-14')).json();
+		assert.equal(result.commodity, 'EUR');
+		assert.deepEqual(result.positions.find(position => position.unit === 'DEMOBOND'), {
+			unit: 'DEMOBOND', accounts: ['Assets:Investments:FirstIn', 'Assets:Investments:Transferred'],
+			quantity: '2', cost: '50', value: '60', gain: '10',
+		});
+		const usd = await (await fetch(path + '&commodity=USD')).json();
+		assert.equal(usd.positions.find(position => position.unit === 'DEMOBOND').gain, '12.5');
+	});
+});
+
+test('positions exclude uncosted units and withhold the full cost when one exchange rate is missing', async t => {
+	const file = temporary_ledger(t, `2040-01-01 open First
+2040-01-01 open Second
+2040-01-01 open Other
+2040-01-01 "Purchase"
+    First 1 ABC {12 EUR}
+    Other -12 EUR
+2040-01-02 "Purchase"
+    Second 2 ABC {5 USD}
+    Other -10 USD
+2040-01-03 "Uncosted"
+    Second 3 ABC
+    Other -3 ABC
+2040-01-04 price ABC 9 EUR
+2040-01-05 price USD 0.8 EUR
+`);
+	await with_server(async base => {
+		const path = base + '/api/accounts?report=holdings';
+		const before = await (await fetch(path + '&to=2040-01-04')).json();
+		assert.equal(before.commodity, 'EUR');
+		const position = { accounts: ['First', 'Second'], unit: 'ABC', quantity: '3', value: '27' };
+		assert.deepEqual(before.positions, [{ ...position, cost: null, gain: null }]);
+		const after = await (await fetch(path)).json();
+		assert.deepEqual(after.positions, [{ ...position, cost: '20', gain: '7' }]);
+	}, file);
+});
+
+test('global valuation follows the register and portfolio on both sides of a transfer and sale', async () => {
+	await with_server(async base => {
+		const get = async path => (await fetch(base + '/api/' + path)).json();
+		const data = await get('accounts');
+		assert.equal(data.mode, 'market');
+		assert.equal(data.commodity, 'EUR');
+		assert.equal(data.accounts[0].closing.amount, '1049');
+		assert.equal((await get('accounts?mode=cost')).accounts[0].closing.amount, '1015');
+		assert.equal((await get('accounts?mode=market&commodity=USD')).accounts[0].closing.amount, '1311.25');
+		assert.deepEqual((await get('accounts?to=2040-01-09')).accounts[0].closing.at_cost, ['DEMOFUND']);
+		for (const mode of ['market', 'cost']) {
+			for (const currency of ['EUR', 'USD']) {
+				const query = '?mode=' + mode + '&commodity=' + currency + '&from=2040-01-12&to=2040-01-14';
+				const { accounts } = await get('accounts' + query);
+				const { accounts: comparison } = await get('accounts' + query + '&report=compare');
+				for (const account of accounts.filter(account => account.id.startsWith('Assets'))) {
+					const { valuation } = await get('register/' + account.id + query);
+					assert.equal(account.closing.amount, valuation.closing, account.id);
+					assert.equal(account.opening?.amount ?? '0', valuation.opening);
+					const change = comparison.find(row => row.id === account.id)?.totals[0].values.at(-1);
+					assert.equal(change ?? '0', account.change, account.id);
+				}
+			}
+		}
+		const native = await get('register/Assets?mode=units&unit=DEMOFUND&commodity=EUR');
+		assert.equal(native.valuation.closing, '8');
+		assert.equal(native.quote, 'DEMOFUND');
+		assert.equal(native.commodity, 'EUR');
+		assert.equal((await fetch(base + '/api/accounts?mode=bogus')).status, 400);
+	});
+});
+
+test('compare includes quiet repricing and offsetting children, journal totals use transaction dates', async t => {
+	const file = temporary_ledger(t, `2040-01-01 open A
+2040-01-01 open A:Long
+2040-01-01 open A:Short
+2040-01-01 open B
+2040-01-01 price USD 2 EUR
+2040-01-01 "first" #match
+    A:Long 1 USD
+    A:Short -1 USD
+2040-01-02 price USD 3 EUR
+2040-01-03 "second" #match
+    A:Long 1 USD
+    A:Short -1 USD
+2040-01-04 price USD 4 EUR
+2040-01-05 "third" #match
+    B 2 TOKEN
+    A:Long
+`);
+	await with_server(async base => {
+		const get = async path => (await fetch(base + '/api/' + path)).json();
+		assert.equal((await get('accounts')).mode, 'units');
+		const path = 'accounts?report=compare&mode=market&commodity=EUR&from=2040-01-04&to=2040-01-04';
+		const { accounts } = await get(path);
+		assert.deepEqual(accounts.map(a => a.id), ['A', 'A:Long', 'A:Short']);
+		assert.deepEqual(accounts[0].totals[0].values, ['0', '0', '0', '0']);
+		assert.deepEqual(accounts[1].totals[0].values, ['2', '1', '3', '2']);
+		const filtered = 'journal?report=totals&tag=match&mode=market&commodity=EUR';
+		const { totals } = await get(filtered + '&account=A:Long');
+		assert.deepEqual(totals[0].totals[0], { unit: 'EUR', values: ['5'] });
+		assert.deepEqual(totals[0].totals[1].values, ['-2']);
+		const missing = await get('accounts?mode=market&commodity=EUR&from=2040-01-05');
+		assert.equal(missing.accounts[0].change, null);
+		assert.deepEqual(missing.accounts[0].closing.residual, ['-2 TOKEN']);
+	}, file);
+});
+
+test('a transfer keeps its convertible lots in journal totals and combines missing costs by currency', async t => {
+	const file = temporary_ledger(t, `option "currency" "EUR"
+2040-01-01 open First FIFO
+2040-01-01 open Second FIFO
+2040-01-01 open Cash
+2040-01-02 "Buy"
+    First 1 ABC {12 EUR}
+    First 2 ABC {5 USD}
+    Second 10 USD
+    Cash
+2040-01-03 "Transfer" #move
+    First -3 ABC {}
+    Second 3 ABC {}
+2040-01-04 price USD 0.8 EUR
+`);
+	await with_server(async base => {
+		for (const mode of ['market', 'cost']) {
+			const query = '?mode=' + mode + '&to=2040-01-03';
+			const get = async (path, filters = '') => (await fetch(base + '/api/' + path + query + filters)).json();
+			const { valuation } = await get('register/Second');
+			assert.equal(valuation.incoming, '12');
+			assert.deepEqual(valuation.residual, ['20 USD']);
+			const { totals } = await get('journal', '&report=totals&tag=move&account=Second');
+			assert.deepEqual(totals[0].totals, [
+				{ unit: 'EUR', values: ['12'] },
+				{ unit: 'Unconverted · USD', values: ['10'] },
+			]);
+		}
+	}, file);
+});
+
+test('valuation and reference currency stay in links across sections and register drilldowns', () => {
+	const read = route => parse_location(new URL(location_for(route), 'http://localhost'));
+	const journal = read({ view: 'journal', mode: 'cost', commodity: 'USD', tags: ['#buy'], report: 'totals' });
+	const tree = read(accounts_route(journal));
+	const account = read(accounts_route(tree, 'Assets'));
+	const back = read(journal_route(account));
+	for (const route of [journal, tree, account, back]) {
+		assert.equal(route.mode, 'cost');
+		assert.equal(route.commodity, 'USD');
 	}
+	assert.deepEqual(back.tags, ['#buy']);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { calendar_period, period_choices } from './web/period.js';
+import { calendar_period, comparison_periods, period_choices } from './web/period.js';
 
 test('direct calendar selections reopen in the same mode, including leap years', () => {
 	for (const [unit, from, to] of [
@@ -67,4 +67,23 @@ test('unavailable or invalid dates never offer invalid period links', () => {
 	assert.equal(period_choices({ from: '2040-04-02', to: '2040-04-01' }).Next, undefined);
 	assert.equal(period_choices({ from: '0001-01-01', to: '0001-12-31' }).Previous, undefined);
 	assert.equal(period_choices({ from: '9999-12-01', to: '9999-12-31' }).Next, undefined);
+});
+
+test('comparisons end at the selected date and step by calendar or exact day ranges', () => {
+	assert.deepEqual(comparison_periods({}, '2040-03-12'), [
+		{ from: '2039-12-01', to: '2039-12-31' },
+		{ from: '2040-01-01', to: '2040-01-31' },
+		{ from: '2040-02-01', to: '2040-02-29' },
+		{ from: '2040-03-01', to: '2040-03-12' },
+	]);
+	for (const unit of ['Month', 'Quarter', 'Year']) {
+		const selected = calendar_period('2040-01-01', unit);
+		const periods = comparison_periods(selected);
+		assert.deepEqual(periods[0], calendar_period('2040-01-01', unit, -3));
+		assert.deepEqual(periods[3], selected);
+	}
+	const custom = comparison_periods({ from: '2041-03-01', to: '2041-03-28' });
+	assert.deepEqual(custom[1], { from: '2041-01-04', to: '2041-01-31' });
+	assert.equal(comparison_periods({ to: '0001-01-30' }).length, 1);
+	assert.deepEqual(comparison_periods({}), []);
 });

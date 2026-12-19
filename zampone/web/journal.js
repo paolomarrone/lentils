@@ -11,6 +11,7 @@ function combobox(name, label, options = [], values, apply) {
 		role: 'combobox', 'aria-label': label, 'aria-controls': list.id, 'aria-expanded': false,
 		'aria-autocomplete': 'list', autocomplete: 'off', spellcheck: false,
 	});
+	if (name === 'jump') input.setAttribute('aria-keyshortcuts', '/');
 	const box = el('div', { className: 'combo' }, [picks, input, list]);
 	let current;
 
@@ -59,6 +60,7 @@ function combobox(name, label, options = [], values, apply) {
 	}
 
 	function toggle(value) {
+		if (name === 'jump') return apply(value);
 		const adding = !selected.has(value);
 		if (adding) {
 			if (!multiple) selected.clear();
@@ -93,6 +95,7 @@ function combobox(name, label, options = [], values, apply) {
 			current?.click();
 		} else if (event.key === 'Escape') {
 			close();
+			if (name === 'jump') input.blur();
 		} else if (event.key === 'Backspace' && !input.value && selected.size) {
 			toggle([...selected].at(-1));
 		} else return;
@@ -159,4 +162,4 @@ function journal_page(route, { records }) {
 	return table;
 }
 
-export { journal_page, journal_filters };
+export { combobox, journal_page, journal_filters };

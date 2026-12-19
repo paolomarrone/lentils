@@ -39,4 +39,25 @@ function period_choices({ from, to }, latest, manual = false) {
 	return choices;
 }
 
-export { calendar_period, period_choices };
+// The selected interval is the rightmost column. A snapshot ends with
+// the month to date, preceded by whole calendar months.
+function comparison_periods({ from, to }, latest) {
+	const end = to || latest || from;
+	if (!end) return [];
+	if (!from) {
+		const periods = [-3, -2, -1, 0].map(step => calendar_period(end, 'Month', step));
+		periods.at(-1).to = end;
+		return periods.filter(period => period.from);
+	}
+	const selected = { from, to: end < from ? from : end };
+	const periods = [selected];
+	const custom = !period_choices(selected).active;
+	while (periods.length < 4) {
+		const previous = period_choices(periods[0], undefined, custom).Previous;
+		if (!previous) break;
+		periods.unshift(previous);
+	}
+	return periods;
+}
+
+export { calendar_period, period_choices, comparison_periods };

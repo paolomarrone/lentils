@@ -27,11 +27,10 @@
 			</nav>
 		</div>
 		<form class="filters" id="filters">
-			<h1 id="context"></h1>
-			<label class="account-search" hidden>
+			<div class="account-search">
 				<input id="accountSearch" type="search" placeholder="Search accounts" aria-label="Search accounts" aria-keyshortcuts="/" autocomplete="off">
 				<kbd>/</kbd>
-			</label>
+			</div>
 			<div class="period" id="period">
 				<div class="shortcuts" role="group" aria-label="Period">
 					<button type="button" value="Month">Month</button>
@@ -56,6 +55,7 @@
 			<div class="selection" id="selection"></div>
 		</form>
 	</header>
+	<div id="reports"></div>
 	<main id="content" aria-live="polite"></main>
 	<script type="module" src="/app.js"></script>
 </body>

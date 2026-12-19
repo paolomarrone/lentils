@@ -79,22 +79,54 @@ node zampone/zampone.js tests/test.lentils
 Open <http://127.0.0.1:3000> in a modern browser. Zampone runs locally and
 works offline. Keep the server on localhost because it has no authentication.
 
+Set `option "currency" "EUR"` once in the ledger to open Zampone at market
+value in EUR. Without this option Zampone opens in **Units**. The choice of
+valuation and reference currency follows you between reports in the URL.
+Changing it leaves the file and CLI balances alone.
+
+- **Units** keeps each commodity separate.
+- **Cost** uses the acquisition cost of the remaining lots. Cash and other
+  uncosted units use their face amounts. Both convert at the report date.
+- **Market** uses the latest prices available at the report date. An unquoted
+  lot falls back to its cost and is marked **At cost**. If a conversion is
+  missing, the balance shows the unconverted remainder beside the partial total.
+
+For example, the sample ledger ends with `Assets` worth 1015 EUR at cost
+and 1049 EUR at market. Select the balance to inspect the original units and lots.
+
 - **Accounts** shows balances including subaccounts. Set **To** for a snapshot.
-  Add **From** to compare the opening balance, net change and closing balance in each
-  original unit. Opening excludes the first day. Closing includes the last day.
+  Add **From** to compare opening balance, net change and closing balance.
+  Opening excludes the first day. Closing includes the last day.
   Select a name or change to open the register for the same dates, or an underlined
   balance to inspect its lots. Press `/` to focus the account search above the table.
   It finds accounts inside collapsed branches and keeps the search as you change
-  periods. Escape restores the tree. A padlock marks a closed account.
+  periods. Enter opens the first match. Escape restores the tree. A padlock marks a closed account.
   Use the minus sign beside a parent account to collapse its branch and the plus sign
   to reopen it. With a mouse, hover over the row to reveal the minus sign.
-- **Register** shows running balances in the original units. The summary and chart use
-  the selected reference commodity. Select a description to find the transaction in the journal.
+- **Compare** shows net changes for the selected period and the three preceding
+  periods. A snapshot compares the month to date with three previous months.
+  Each period uses prices at its own boundaries, so a change can come from
+  prices alone. Click an amount to open that account and period. A zero means
+  changes offset each other. A dash means no activity or an incomplete valuation.
+- **Holdings** groups open costed lots by instrument across all accounts as of
+  the end date. Cost and market value use exchange rates at that date.
+  Unrealized gain is market value less cost. Missing prices or conversions
+  leave the affected figures and totals blank (—). Uncosted units are excluded.
+- In **Holdings**, the register and the journal, press `/` or click **Go to account**
+  in the header. Type part of the name, then use the arrow keys and Enter.
+- **Register** shows postings and running balances in the original units. The
+  summary and Gush follow the selected valuation. In **Units** choose one unit
+  for the chart. Select a description to find the transaction in the journal.
 - **Journal** shows all postings of each matching transaction. Type to find an account
   or tag. Select one account (including its descendants) and any number of tags.
   A transaction must have every selected tag. Click a tag in a transaction to add
   or remove it from the filter. Hover over the date to see its source file and line.
-  Account links keep the selected date range.
+  **By account** sums matching postings using prices at each transaction.
+  Unconverted amounts appear separately. Selecting an account restricts
+  totals to its subtree. Click a total to inspect its transactions.
+  Account links keep the dates and journal filters. The register marks matching
+  rows and shows the full running balance. Follow the journal link above the
+  register to resume the search.
 - **Month**, **Quarter** and **Year** select the calendar period containing **From**,
   or **To** if only the end date is set. With both fields empty they use the latest
   ledger date, ignoring commodity declarations. Choose a month or quarter and edit
@@ -193,8 +225,8 @@ Add these transactions to the example above. `ABC` is a fictional security.
   Use `option "booking_method" "FIFO"` to change the default globally.
 - `price` records a market price. Valuations use available prices, fall back to cost for unpriced
   holdings and report missing conversions.
-- If the purchase cost cannot be converted to the report currency, the chart uses the
-  market price available at purchase time. If an annotated price cannot be converted,
+- In **Market**, if the purchase cost cannot be converted to the report currency,
+  the chart uses the market price at purchase time. If an annotated price cannot be converted,
   the chart flags the missing conversion even when it can estimate the flow at cost.
 
 Postings balance at cost when present, otherwise at price, otherwise in their own

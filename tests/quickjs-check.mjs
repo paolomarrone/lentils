@@ -50,7 +50,8 @@ try {
 	write('accounts.lentils', '2040-01-01 open Assets\n2040-01-01 open Equity\n');
 	write('città #.lentils', '2040-01-02 "caffè" #demo\nAssets 0.1 EUR\nEquity\n');
 	write('nested/records.lentils', 'include "../città #.lentils"\n2040-01-03 "second"\nAssets 0.2 EUR\nEquity\n');
-	write('main.lentils', `include "accounts.lentils"
+	write('main.lentils', `option "currency" "EUR"
+include "accounts.lentils"
 include "nested/records.lentils"
 include "nested/../città #.lentils"
 include "${directory}/accounts.lentils"
@@ -62,6 +63,7 @@ include "${directory}/accounts.lentils"
 	check(parsed.statements[2].source === 'città #.lentils', 'included source filename');
 	check(parsed.statements[2].line === 1, 'included source line');
 	const ledger = evaluate(parsed);
+	check(ledger.options[0].name === 'currency' && ledger.options[0].value === 'EUR', 'reference currency');
 	check(ledger.accounts.find(a => a.id === 'Assets').commodities.EUR.toString() === '0.3', 'exact decimal addition');
 	const valued = valuation_register(ledger, 'Assets', 'EUR');
 	check(valued.closing.toString() === '0.3', 'exact valuation');
