@@ -222,6 +222,34 @@ test('parse normalizes prices independently of costs', () => {
 	assert.equal(records[1].entries[0].cost, undefined);
 });
 
+test('hyphenated accounts and commodities keep their spelling across directives and postings', () => {
+	const { accounts, options } = evaluateLedger(`
+		option "currency" "US-D"
+		2000-01-01 commodity A-B.C-D
+		2000-01-01 open My-Bank
+		2000-01-01 open My-Bank:Long-Term
+		2000-01-01 open Cash
+		2000-01-02 "buy"
+			My-Bank:Long-Term 2 A-B.C-D {10 US-D}
+			Cash -20 US-D
+		2000-01-03 price A-B.C-D 12 US-D
+		2000-01-03 balance My-Bank 2 A-B.C-D
+		2000-01-03 close My-Bank:Long-Term
+	`);
+	assert.equal(options[0].value, 'US-D');
+	assert.equal(accountById(accounts, 'My-Bank:Long-Term').lots['A-B.C-D'][0].cost_commodity, 'US-D');
+	assert.equal(accountById(accounts, 'Cash').commodities['US-D'].toFixed(), '-20');
+	for (const name of ['-Bank', 'A:-Bank', 'A-:Bank', 'Bank-']) {
+		assertMessage(() => parseLedger('2000-01-01 open ' + name), /Invalid line/);
+	}
+});
+
+test('balance requires a non-negative decimal after the tolerance marker', () => {
+	for (const suffix of ['~', '~ -0.01', '~ 0.01 EUR', '~ 1e-2', '~ 1 ~ 2']) {
+		assertMessage(() => parseLedger('2000-01-01 balance A 10 EUR ' + suffix), /Invalid line/);
+	}
+});
+
 test('parse rejects invalid lines', () => {
 	assertMessage(
 		() => parseLedger(`

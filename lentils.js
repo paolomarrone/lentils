@@ -72,11 +72,14 @@ function consumeLots(lots, commodity, quantity, line) {
 	return consumed;
 }
 
+const commodityPattern = /[\w$£€.]+(?:-[\w$£€.]+)*/.source;
+
 const grammar = (() => {
 	const date       = /\d\d\d\d-\d\d-\d\d(?:\s+\d\d:\d\d(?::\d\d)?)?/.source;
-	const account    = /\w+(?::\w+)*/.source;
-	const number     = /(?:\+|-)?\d+(?:\.\d+)?/.source;
-	const commodity  = /[\w\$\£\€\.]+/.source;
+	const account    = /\w+(?:[-:]\w+)*/.source;
+	const decimal    = /\d+(?:\.\d+)?/.source;
+	const number     = `[+-]?${decimal}`;
+	const commodity  = commodityPattern;
 	const info       = /"[^\"]+"/.source;
 	const tags       = /#\w+(?:\s+#\w+)*/.source;
 	const booking    = /AVG|FIFO/.source;
@@ -91,7 +94,8 @@ const grammar = (() => {
 		`^((?<date>${date})${s}` +
 			`((open${s}(?<open_account>${account})(?:${s}(?<open_booking_method>${booking}))?)|` +
 			`(close${s}(?<close_account>${account}))|` +
-			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_commodity>${commodity}))|` +
+			`(balance${s}(?<bal_account>${account})${s}(?<bal_amount>${number})${s}(?<bal_commodity>${commodity})` +
+				`(?:${s}~${s}(?<bal_tolerance>${decimal}))?)|` +
 			`(price${s}(?<price_base>${commodity})${s}(?<price_amount>${number})${s}(?<price_quote>${commodity}))|` +
 			`(commodity${s}(?<commodity>${commodity}))|` +
 			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
@@ -182,6 +186,7 @@ function parseLines(lines) {
 					account: groups.bal_account,
 					amount: new Big(groups.bal_amount.replace(/^\+/, '')),
 					commodity: groups.bal_commodity,
+					tolerance: groups.bal_tolerance ? new Big(groups.bal_tolerance) : undefined,
 				};
 			}
 			else if (groups.price_base) {
@@ -340,10 +345,6 @@ function buildAccounts(options, statements) {
 				throw new Error(`${at}: ${statement.account} closing invalid account`);
 			}
 
-			if (account.children.some(child => child.open)) {
-				throw new Error(`${at}: ${statement.account} closing an account with opened sub-accounts`);
-			}
-
 			account.open = false;
 			break;
 		}
@@ -435,9 +436,12 @@ function balance(statements, accountsById) {
 		}
 
 		if (statement.type === 'balance') {
-			const current = accountBalance(accountsById[statement.account], statement.commodity);
-			if (!current.eq(statement.amount)) {
-				throw new Error(`${at}: balance mismatch. Cur = ${current.toString()} while ${statement.amount.toString()} was expected`);
+			const { account, commodity, amount, tolerance = new Big(0) } = statement;
+			const current = accountBalance(accountsById[account], commodity);
+			const difference = current.minus(amount);
+			if (difference.abs().gt(tolerance)) {
+				throw new Error(`${at}: balance mismatch for ${account} in ${commodity}: expected ${amount.toFixed()}, ` +
+					`actual ${current.toFixed()}, difference ${difference.toFixed()}, tolerance ${tolerance.toFixed()}`);
 			}
 		}
 		evaluated.push(statement);
@@ -530,5 +534,5 @@ function rollUp(account) {
 	return account.rolled;
 }
 
-export { parse, parseLines, evaluate, commodityDeclarations, parseDay,
+export { parse, parseLines, evaluate, commodityDeclarations, commodityPattern, parseDay,
 	includesAccount, addAmount, accumulateAmounts };

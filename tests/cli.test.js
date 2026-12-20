@@ -163,11 +163,13 @@ test('CLI prints price and balance decimals without losing statement times', () 
 		2000-01-01 open Holdings
 		2000-01-02 09:30:15 price TOKEN 0.123456789012345678901 EUR
 		2000-01-02 10:00 balance Holdings 0 EUR
+		2000-01-02 11:00 balance Holdings 0.01 EUR ~ 0.01
 	`);
 	assert.equal(result.status, 0);
-	assert.deepEqual(result.output.slice(-2), [
+	assert.deepEqual(result.output.slice(-3), [
 		'2000-01-02 09:30:15 PRICE TOKEN 0.123456789012345678901 EUR',
 		'2000-01-02 10:00:00 BALANCE Holdings EUR 0',
+		'2000-01-02 11:00:00 BALANCE Holdings EUR 0.01 ~ 0.01',
 	]);
 });
 

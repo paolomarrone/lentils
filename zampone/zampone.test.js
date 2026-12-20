@@ -565,6 +565,40 @@ test('global valuation follows the register and portfolio on both sides of a tra
 	});
 });
 
+test('a partial sale under a closed parent updates the market price of the remaining lots', async t => {
+	const file = temporary_ledger(t, `option "currency" "EUR"
+2040-01-01 open Broker
+2040-01-01 open Broker:Long-Term
+2040-01-01 open Cash
+2040-01-01 open Gains
+2040-01-02 "Buy"
+    Broker:Long-Term 5 BOND-30 {10 EUR}
+    Cash
+2040-01-03 price BOND-30 12 EUR
+2040-01-03 close Broker
+2040-01-04 "Sell"
+    Broker:Long-Term -2 BOND-30 {} @@ 30 EUR
+    Cash 30 EUR
+    Gains
+`);
+	await with_server(async base => {
+		const get = async path => (await fetch(base + '/api/' + path)).json();
+		const { accounts } = await get('accounts');
+		assert.equal(accounts[0].open, false);
+		assert.equal(accounts[0].closing.amount, '45');
+		assert.equal(accounts[1].open, true);
+		const { positions } = await get('accounts?report=holdings');
+		assert.equal(positions[0].cost, '30');
+		assert.equal(positions[0].value, '45');
+		const { valuation } = await get('register/Broker:Long-Term?from=2040-01-04');
+		assert.equal(valuation.opening, '60');
+		assert.equal(valuation.outgoing, '30');
+		assert.equal(valuation.closing, '45');
+		const { totals } = await get('journal?report=totals&account=Broker&from=2040-01-04');
+		assert.deepEqual(totals[0].totals, [{ unit: 'EUR', values: ['-30'] }]);
+	}, file);
+});
+
 test('compare includes quiet repricing and offsetting children, journal totals use transaction dates', async t => {
 	const file = temporary_ledger(t, `2040-01-01 open A
 2040-01-01 open A:Long

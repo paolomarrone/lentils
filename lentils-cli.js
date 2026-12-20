@@ -102,7 +102,8 @@ function print_statements(options, statements, log = console.log) {
 		} else if (st.type == 'close') {
 			log(date, st.type.toUpperCase(), st.account);
 		} else if (st.type == 'balance') {
-			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount.toFixed());
+			const tolerance = st.tolerance ? ` ~ ${st.tolerance.toFixed()}` : '';
+			log(date, st.type.toUpperCase(), st.account, st.commodity, st.amount.toFixed() + tolerance);
 		} else if (st.type == 'price') {
 			log(date, st.type.toUpperCase(), st.base, st.amount.toFixed(), st.quote);
 		} else if (st.type == 'commodity') {

@@ -195,6 +195,7 @@ test('price help is offline; malformed arguments fail before requesting anything
 	for (const args of [
 		[], ['VWCE'], ['VWCE=other/X'], ['VWCE=__proto__/X'], ['VWCE=yahoo/'],
 		['BAD NAME=yahoo/ABC'], ['ABC\n=yahoo/ABC'], ['ABC=yahoo/../etc'],
+		['BOND-=yahoo/ABC'], ['BOND--2030=yahoo/ABC'],
 		['ABC=yahoo/X?x=1'], ['ABC=yahoo/X/Y'], ['ABC=ecb/USD/EUR/GBP'], ['ABC=ecb/usd'],
 		['ABC=ecb/EUR'], ['ABC=ecb/JPY/JPY'], ['USD=ecb/EUR/USD'],
 		['--unknown'], ['--date'], ['--date', '2026-02-30', 'ABC=yahoo/ABC'],
@@ -222,6 +223,12 @@ test('Yahoo latest uses the trading currency and actual market date, with an exp
 	assert.equal(url.searchParams.get('interval'), '1d');
 	const ledger = evaluate(parse(result.output[0]));
 	assert.equal(ledger.statements[0].amount.toString(), '123.45');
+});
+
+test('hyphenated price aliases produce valid ledger directives', async () => {
+	const result = await command(['BOND-2030=yahoo/DEMO.DE']);
+	assert.equal(result.code, 0);
+	assert.equal(parse(result.output[0]).statements[0].base, 'BOND-2030');
 });
 
 test('Yahoo FX symbols are URL encoded, and price numbers retain their source precision', async () => {

@@ -3,7 +3,7 @@
 import Big from './big.mjs';
 import { is_main } from './lentils-node.js';
 import { load } from './lentils-load.js';
-import { commodityDeclarations, parseDay } from './lentils.js';
+import { commodityDeclarations, commodityPattern, parseDay } from './lentils.js';
 
 const usage = `Usage: lentils-price [--date YYYY-MM-DD] FILE
        lentils-price [--date YYYY-MM-DD] COMMODITY=SOURCE/SYMBOL ...
@@ -23,7 +23,7 @@ Prints price directives to stdout; never modifies ledger files.
 Without --date, fetches the latest quote. Requires Node.js 22 or newer.`;
 
 const day_ms = 86400000;
-const commodity = /^[\w$£€.]+$/;
+const commodity = new RegExp(`^${commodityPattern}$`);
 
 function day(value) {
 	return parseDay(value).getTime();

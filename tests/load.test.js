@@ -61,6 +61,21 @@ test('load expands nested relative includes once and preserves statement order a
 	});
 });
 
+test('balance checks at equal timestamps run where the include appears', () => {
+	fixture({
+		'main.lentils': `
+			2000-01-01 open Cash
+			2000-01-01 open Other
+			2000-01-02 balance Cash 0 EUR
+			include "deposit.lentils"
+			2000-01-02 00:00 balance Cash 1 EUR
+		`,
+		'deposit.lentils': '2000-01-02 "deposit"\nCash 1 EUR\nOther',
+	}, directory => {
+		evaluate(load(join(directory, 'main.lentils')));
+	});
+});
+
 test('load reports include cycles and parse errors with their source file', () => {
 	assert.throws(() => load('file$&.lentils', { readFileSync: () => 'invalid syntax' }),
 		/Parsing error at file\$&\.lentils:1:/);

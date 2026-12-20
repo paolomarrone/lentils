@@ -164,12 +164,34 @@ and 1049 EUR at market. Select the balance to inspect the original units and lot
 2026-01-04 balance Wallet 87.50 EUR
 ```
 
-- `open` declares an account; `close` closes it. Use `:` for subaccounts and open parents first.
+- Use `open` to declare an account and `:` for subaccounts. Open the parent
+  first. `close` blocks direct postings and new children. Existing children
+  stay open and their balances still roll up through the closed parent.
+- Account names and commodities accept internal hyphens, as in
+  `Assets:Long-Term` and `BOND-2030`.
 - Transactions have a date, quoted description, optional `#tags`, then postings.
   At least one posting must specify an amount. You can leave one other amount blank to fill the remainder.
-- `balance` checks an exact quantity, including descendants; it does not change the balance.
-- Dates accept an optional `HH:MM[:SS]`. Entries are processed chronologically.
-- `;` starts a comment. `include "other.lentils"` loads a file relative to the containing file.
+- `balance` checks the current quantity including descendants. The check is
+  exact by default. `2026-01-04 balance Wallet 87.50 EUR ~ 0.01` accepts
+  any balance from 87.49 through 87.51 EUR, inclusive. The tolerance applies
+  only to that check. Balances stay unchanged and transactions must still
+  balance exactly.
+- `;` starts a comment. `include "other.lentils"` loads a file relative to
+  the containing file. Each file expands once, at its first include.
+
+Dates accept an optional `HH:MM[:SS]` and default to midnight. After expanding
+includes, Lentils processes statements chronologically. Statements with the
+same timestamp keep their order in the expanded text. To check an opening
+balance, put the assertion before the day's first transaction.
+
+```text
+2026-01-04 balance Wallet 87.50 EUR
+include "payments.lentils"
+2026-01-04 balance Wallet 82.50 EUR
+```
+
+Both checks pass if the included file contains a 5 EUR payment from Wallet
+at midnight on January 4. A payment at 09:00 would run after both checks.
 
 ### Commodities
 
@@ -219,22 +241,27 @@ Add these transactions to the example above. `ABC` is a fictional security.
 
 - `{20 EUR}` records unit cost; `{{40 EUR}}` would record the total cost of the two shares.
 - `{}` selects existing holdings. The sale above infers a 10 EUR gain; the transfer keeps the original cost.
-- `@` gives a price per unit; `@@` gives a total price. Neither tracks acquisition cost on its own.
+- `@` gives a price per unit and `@@` gives a total price. Both automatically
+  update the market price for that commodity pair, including on purchases
+  and sales of lots. The acquisition cost of the remaining lots stays unchanged.
 - Express costs and prices in a different commodity from the units being posted.
 - AVG (average cost) is the default; `FIFO` on `open` selects first-in, first-out.
   Use `option "booking_method" "FIFO"` to change the default globally.
-- `price` records a market price. Valuations use available prices, fall back to cost for unpriced
-  holdings and report missing conversions.
+- `price` records a quote without a transaction. The latest price wins.
+  At equal timestamps, the last observation in the expanded text wins.
+  In the example, the sale values the remaining share at 30 EUR until the
+  January 31 quote changes its market value to 25 EUR. Its cost stays 20 EUR.
 - In **Market**, if the purchase cost cannot be converted to the report currency,
   the chart uses the market price at purchase time. If an annotated price cannot be converted,
   the chart flags the missing conversion even when it can estimate the flow at cost.
 
 Postings balance at cost when present, otherwise at price, otherwise in their own
-units. Each commodity must balance exactly. For a costed sale, `@`/`@@` supplies
-valuation information; cash and fees are not checked against that price. Gains and
+units. Each commodity must balance exactly. A costed sale needs an explicit
+`@` or `@@` price. A reduction with just `{}` requires a matching transfer.
+Lentils does not check cash and fees against the execution price. Gains and
 losses can be explicit, and any one posting can be left blank for inference.
 For example, changing `Wallet 30 EUR` above to `Wallet 29 EUR` infers `Gains -9 EUR`,
-while the annotated price remains 30 EUR for valuations.
+while the sale flow remains 30 EUR in the broker's register.
 
 More examples: [tests/test.lentils](tests/test.lentils).
 

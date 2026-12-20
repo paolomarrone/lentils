@@ -525,8 +525,54 @@ test('parent assertions reject even tiny differences from the exact subtree bala
 			2000-01-03 balance Assets ${expected} EUR
 		`);
 
-		assertMessage(() => evaluate(ledger), /balance mismatch\. Cur = 0\.3 while/);
+		assertMessage(() => evaluate(ledger), /balance mismatch for Assets in EUR: .*actual 0\.3, .*tolerance 0$/);
 	}
+});
+
+test('balance tolerance is absolute, inclusive and local to one assertion', () => {
+	const source = `
+		2000-01-01 open Assets
+		2000-01-01 open Assets:Cash
+		2000-01-01 open Equity
+		2000-01-02 "deposit"
+			Assets:Cash 10 EUR
+			Equity
+		2000-01-02 balance Assets 9.99 EUR ~ 0.01
+		2000-01-02 balance Assets 10.01 EUR ~ 0.01 ; other boundary
+		2000-01-02 balance Equity -10.0013 EUR ~ 0.01
+	`;
+	const ledger = evaluateLedger(source);
+	assert.equal(accountById(ledger.accounts, 'Assets').rolled.commodities.EUR.toFixed(), '10');
+	const check = ledger.statements.find(statement => statement.type === 'balance');
+	assert.equal(check.amount.toFixed(), '9.99');
+	assert.equal(check.tolerance.toFixed(), '0.01');
+	assertMessage(() => evaluateLedger(source + '2000-01-02 balance Assets 10.0001 EUR'), /difference -0\.0001, tolerance 0$/);
+	assertMessage(() => evaluateLedger(source + '2000-01-02 balance Assets 9.9999 EUR ~ 0'), /difference 0\.0001, tolerance 0$/);
+	assertMessage(() => evaluateLedger(source + '2000-01-02 balance Assets 10.010000000000000000001 EUR ~ 0.01'),
+		/expected 10\.010000000000000000001, actual 10, difference -0\.010000000000000000001, tolerance 0\.01$/);
+	assertMessage(() => evaluateLedger(source + '2000-01-02 "unbalanced"\nAssets:Cash 1 EUR\nEquity -0.999 EUR'),
+		/doesn't balance to 0 \(0\.001 EUR\)/);
+});
+
+test('closing a parent leaves existing children open and included in ancestor balances', () => {
+	const source = `
+		2000-01-01 open Assets
+		2000-01-01 open Assets:Bank
+		2000-01-01 open Assets:Bank:Card
+		2000-01-01 open Equity
+		2000-01-02 close Assets:Bank
+		2000-01-03 "deposit"
+			Assets:Bank:Card 5 EUR
+			Equity
+		2000-01-03 balance Assets 5 EUR
+	`;
+	const { accounts } = evaluateLedger(source);
+	const bank = accountById(accounts, 'Assets:Bank');
+	assert.equal(bank.open, false);
+	assert.equal(bank.children[0].open, true);
+	assert.equal(bank.rolled.commodities.EUR.toFixed(), '5');
+	assertMessage(() => evaluateLedger(source + '2000-01-04 "direct"\nAssets:Bank 1 EUR\nEquity'), /account not open: Assets:Bank/);
+	assertMessage(() => evaluateLedger(source + '2000-01-04 open Assets:Bank:New'), /orphan account/);
 });
 
 test('balance rejects negative total costs', () => {
