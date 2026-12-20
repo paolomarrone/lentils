@@ -2,6 +2,7 @@ import './vendor/d3.min.js';
 import Big from '../../big.mjs';
 import { el } from './components.js';
 import { record_id } from './router.js';
+import { scroll_to_row } from './table.js';
 
 const d3 = globalThis.d3;
 const day = 86400000;
@@ -166,7 +167,7 @@ function draw_gush(host, report, commodity, { from, to }, table, view) {
 			const row = byId.get(ids[0]);
 			if (row && !visible(row)) svg.call(zoom.translateTo, x(Date.parse(row.date)), height / 2);
 			host.scrollIntoView({ block: 'nearest' });
-		} else table.querySelector('tr.selected')?.scrollIntoView({ block: 'nearest' });
+		} else scroll_to_row(table.querySelector('tr.selected'), 'nearest');
 	}
 
 	function activate(event, ids) {

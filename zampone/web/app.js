@@ -3,6 +3,7 @@ import { combobox, journal_page, journal_filters } from './journal.js';
 import { el, route_link } from './components.js';
 import { accounts_route, decode, journal_route, location_for, parse_location } from './router.js';
 import { calendar_period, period_choices } from './period.js';
+import { fill_table, scroll_to_row } from './table.js';
 
 const content = document.querySelector('#content');
 const form = document.querySelector('#filters');
@@ -199,7 +200,7 @@ async function render(keepFilters = false) {
 		if (route.view === 'journal' && location.hash) {
 			const target = document.getElementById(decode(location.hash.slice(1)));
 			target?.classList.add('selected');
-			target?.scrollIntoView({ block: 'center' });
+			scroll_to_row(target, 'center');
 		}
 	} catch (error) {
 		if (current !== revision) return;
@@ -265,7 +266,9 @@ search.onkeydown = event => {
 	search.oninput?.();
 	search.blur();
 };
+window.addEventListener('beforeprint', fill_table);
 document.addEventListener('keydown', event => {
+	if ((event.ctrlKey || event.metaKey) && event.key === 'f') fill_table();
 	if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.target.matches('input, select')) return;
 	event.preventDefault();
 	const input = accountSearch.querySelector('input');

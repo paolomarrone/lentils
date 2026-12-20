@@ -1,7 +1,7 @@
 import Big from '../../big.mjs';
 import { el, empty, date_text, account_link, reference_link, route_link } from './components.js';
 import { accounts_route, journal_route, location_for, record_id } from './router.js';
-import { compare_amounts, decimal_column, table_head } from './table.js';
+import { compare_amounts, decimal_column, table_head, table_rows } from './table.js';
 import { period_choices } from './period.js';
 
 const collapsed = new Set();
@@ -270,11 +270,17 @@ function register_table(route, { rows, mode, quote }) {
 	const journal = location_for({ ...journal_route(route), accountId: route.accountId, text: '', tags: [] });
 	const filtered = location_for(journal_route(route));
 	function posting(row) {
+		const line = el('tr', { className: row.entry.inferred ? 'inferred' : '' });
+		if (mode !== 'units' || row.entry.commodity === quote) line.dataset.record = record_id(row);
+		if (row.match) line.classList.add('matched');
+		return line;
+	}
+	function cells(line, row) {
 		const { entry } = row;
 		const link = (row.match ? filtered : journal) + '#' + encodeURIComponent(record_id(row));
 		const description = route_link(row.description, link);
 		description.title = `View in journal · ${row.source}:${row.line}`;
-		const line = el('tr', { className: entry.inferred ? 'inferred' : '' }, [
+		line.append(
 			el('td', { className: 'date' }, date_text(row.date)),
 			el('td', { className: 'description' }, [
 				...(row.flag ? [el('span', { className: 'flag', title: 'Needs review' }, row.flag)] : []),
@@ -283,12 +289,9 @@ function register_table(route, { rows, mode, quote }) {
 			...(showAccount ? [el('td', { className: 'posting-account' }, account_link(entry.account, route))] : []),
 			el('td', { className: 'amount' }, amount.format(entry.display)),
 			el('td', { className: 'balance' }, balance.format(balance_text(row))),
-		]);
-		if (mode !== 'units' || entry.commodity === quote) line.dataset.record = record_id(row);
-		if (row.match) line.classList.add('matched');
-		return line;
+		);
 	}
-	const postings = new Map(rows.map(row => [row, posting(row)]));
+	const postings = table_rows(rows, posting, cells);
 	const body = el('tbody', {}, [...postings.values()]);
 	const head = table_head([
 		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },

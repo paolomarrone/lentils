@@ -382,6 +382,8 @@ nav a:is(:hover, :focus-visible)::after, .closed:is(:hover, :focus)::after {
 .decimal .whole { text-align: right; }
 .suffix { color: var(--muted); font-weight: 400; }
 
+.journal tr:empty { height: 60px; }
+.register tr:empty { height: 35px; }
 .journal tbody + tbody { border-top: 1px solid var(--line); }
 .journal tbody td { border-bottom: 0; padding-block: 2px; }
 .journal tbody tr:first-child td { padding-top: 8px; }
@@ -536,6 +538,8 @@ nav a:is(:hover, :focus-visible)::after, .closed:is(:hover, :focus)::after {
 	}
 	.register td, .journal td { padding: 0; border: 0; }
 	.register tbody tr { border-bottom: 1px solid var(--line); }
+	.register tr:empty { height: 60px; }
+	.journal tr:empty { height: 100px; }
 	.register .date, .journal .date { white-space: normal; }
 	.register .description { grid-column: 1; }
 	.register .posting-account { grid-column: 1; font-size: 11px; color: var(--muted); }

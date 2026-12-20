@@ -1,6 +1,6 @@
 import { date_text, el, empty, account_link, reference_link, route_link } from './components.js';
 import { location_for, record_id } from './router.js';
-import { decimal_column, table_head } from './table.js';
+import { decimal_column, table_head, table_rows } from './table.js';
 
 function combobox(name, label, options = [], values, apply) {
 	const multiple = name === 'tag';
@@ -134,10 +134,9 @@ function journal_page(route, { records }) {
 		return link;
 	}
 
-	function journal_entry(record) {
+	function journal_entry(body, record) {
 		const rows = record.entries?.length ?? 1;
-		const body = el('tbody', { id: record_id(record) });
-		const first = body.insertRow();
+		const first = body.rows[0];
 		const description = el('td', { className: 'description', rowspan: rows });
 		if (record.flag) description.append(tag_link(record.flag));
 		if (record.document) {
@@ -151,7 +150,7 @@ function journal_page(route, { records }) {
 		}, date_text(record.date)), description);
 		if (record.document) {
 			first.append(el('td', { className: 'posting-account', colspan: 2 }, account_link(record.account, route)));
-			return body;
+			return;
 		}
 		for (const entry of record.entries) {
 			const row = entry === record.entries[0] ? first : body.insertRow();
@@ -161,10 +160,9 @@ function journal_page(route, { records }) {
 				el('td', { className: 'amount' }, amount.format(entry.display))
 			);
 		}
-		return body;
 	}
 
-	const bodies = new Map(records.map(record => [record, journal_entry(record)]));
+	const bodies = table_rows(records, record => el('tbody', { id: record_id(record) }, el('tr')), journal_entry);
 	const head = table_head([
 		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },
 		{ label: 'Description', compare: (a, b) => a.description.localeCompare(b.description, 'en') },

@@ -1,7 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { compare_amounts, decimal_parts, decimal_column } from './web/table.js';
+import { compare_amounts, decimal_parts, decimal_column, scroll_to_row, table_rows } from './web/table.js';
+
+test('a jump after sorting fills the destination and its neighbours only once', t => {
+	const watched = new Set();
+	globalThis.IntersectionObserver = class {
+		observe(row) { watched.add(row); }
+		unobserve(row) { watched.delete(row); }
+	};
+	t.after(() => { delete globalThis.IntersectionObserver; });
+
+	const items = Array.from({ length: 1000 }, (_, i) => i);
+	const rows = table_rows(items, () => ({ cells: [] }), (row, item) => row.cells.push(item));
+	const target = rows.get(900);
+	target.previousElementSibling = rows.get(720);
+	target.nextElementSibling = rows.get(450);
+	target.scrollIntoView = t.mock.fn(() => assert.deepEqual(target.cells, [900]));
+	assert.deepEqual(rows.get(99).cells, [99]);
+	assert.deepEqual(rows.get(100).cells, []);
+	assert.ok(watched.has(target));
+	scroll_to_row(target, 'nearest');
+	scroll_to_row(target, 'nearest');
+	assert.equal(target.scrollIntoView.mock.callCount(), 2);
+	assert.ok(!watched.has(target));
+	assert.deepEqual(rows.get(720).cells, [720]);
+	assert.deepEqual(rows.get(450).cells, [450]);
+	assert.deepEqual(rows.get(899).cells, []);
+});
 
 test('amount sorting compares exact decimals, not floats or formatted strings', () => {
 	const values = ['10', '-3.5', '2', '9007199254740993', '9007199254740992', '-0.000000000000000001', '0'];
