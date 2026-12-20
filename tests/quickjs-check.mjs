@@ -48,18 +48,19 @@ try {
 	check(os.mkdir(`${directory}/nested`, 0o700) === 0, 'create nested directory');
 	nested = true;
 	write('accounts.lentils', '2040-01-01 open Assets\n2040-01-01 open Equity\n');
-	write('città #.lentils', '2040-01-02 "caffè" #demo\nAssets 0.1 EUR\nEquity\n');
+	write('città #.lentils', '2040-01-02 ! "caffè" #demo ^receipt-1\nAssets 0.1 EUR\nEquity\n');
 	write('nested/records.lentils', 'include "../città #.lentils"\n2040-01-03 "second"\nAssets 0.2 EUR\nEquity\n');
 	write('main.lentils', `option "currency" "EUR"
 include "accounts.lentils"
 include "nested/records.lentils"
 include "nested/../città #.lentils"
 include "${directory}/accounts.lentils"
+2040-01-02 document Assets "caffè.pdf" ^receipt-1
 2040-01-03 balance Assets 0.3 EUR
 `);
 	const main = `${directory}/main.lentils`;
 	const parsed = load(main);
-	check(parsed.statements.length === 5, 'include each resolved path once');
+	check(parsed.statements.length === 6, 'include each resolved path once');
 	check(parsed.statements[2].source === 'città #.lentils', 'included source filename');
 	check(parsed.statements[2].line === 1, 'included source line');
 	const ledger = evaluate(parsed);
@@ -69,7 +70,8 @@ include "${directory}/accounts.lentils"
 	check(valued.closing.toString() === '0.3', 'exact valuation');
 	const balance = command(['balance', main]);
 	check(balance.status === 0 && !balance.errors, 'balance command');
-	check(balance.output.includes('"caffè" #demo'), 'UTF-8 and tags');
+	check(balance.output.includes('! "caffè" #demo ^receipt-1'), 'UTF-8, flag, tags and links');
+	check(balance.output.includes('DOCUMENT Assets "caffè.pdf" ^receipt-1'), 'document reference');
 	check(/Assets\s+0\.3 EUR/.test(balance.output), 'balance output');
 	const at = command(['balance', main, '--at', '2040-01-02']);
 	check(at.status === 0 && /Assets\s+0\.1 EUR/.test(at.output), 'balance date filter after 2038');

@@ -117,10 +117,13 @@ and 1049 EUR at market. Select the balance to inspect the original units and lot
 - **Register** shows postings and running balances in the original units. The
   summary and Gush follow the selected valuation. In **Units** choose one unit
   for the chart. Select a description to find the transaction in the journal.
-- **Journal** shows all postings of each matching transaction. Type to find an account
-  or tag. Select one account (including its descendants) and any number of tags.
-  A transaction must have every selected tag. Click a tag in a transaction to add
-  or remove it from the filter. Hover over the date to see its source file and line.
+- **Journal** shows documents and all postings of each matching transaction.
+  Search descriptions and filenames or select an account and its descendants.
+  **Tags and links** combines tags, references and `! Needs review`. Each result
+  must match every selection. Click a tag or `!` to toggle it in the filter.
+  Click a filename to open it. Click a reference such as `^invoice-42` in the
+  journal or register to see all related entries across dates and accounts.
+  Hover over a date to see its source file and line.
   **By account** sums matching postings using prices at each transaction.
   Unconverted amounts appear separately. Selecting an account restricts
   totals to its subtree. Click a total to inspect its transactions.
@@ -129,8 +132,8 @@ and 1049 EUR at market. Select the balance to inspect the original units and lot
   register to resume the search.
 - **Month**, **Quarter** and **Year** select the calendar period containing **From**,
   or **To** if only the end date is set. With both fields empty they use the latest
-  ledger date, ignoring commodity declarations. Choose a month or quarter and edit
-  the year to jump directly to another period. **Dates** lets you edit both endpoints.
+  ledger date, ignoring commodity declarations and documents. Choose a month or
+  quarter and edit the year to jump to another period. **Dates** lets you edit both endpoints.
   Step backward or forward by a calendar period or, for custom ranges, by the number
   of days selected.
   Dates follow you between reports. Filters update automatically.
@@ -192,6 +195,25 @@ include "payments.lentils"
 
 Both checks pass if the included file contains a 5 EUR payment from Wallet
 at midnight on January 4. A payment at 09:00 would run after both checks.
+
+### Flags, links and documents
+
+```text
+2026-01-02 document Food "receipts/lunch.pdf" ^invoice-42
+2026-01-03 ! "Lunch" ^invoice-42 #food
+    Wallet -12.50 EUR
+    Food
+```
+
+- Put `!` before the description to mark a transaction for review. It still
+  counts in full. Remove the flag when you have checked it.
+- Use the same `^` reference on any number of transactions and documents.
+  Tags and references can appear in any order.
+- `document` associates a file with a previously opened account, even after
+  it closes. It has no postings. Lentils can evaluate the ledger without the file.
+- Paths are relative to the file containing the directive. Zampone opens
+  only declared files inside the main ledger's directory or its subdirectories.
+  PDFs, PNG, JPEG, WebP and text files open in a new tab. Other formats download.
 
 ### Commodities
 

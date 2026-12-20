@@ -389,7 +389,9 @@ nav a:is(:hover, :focus-visible)::after, .closed:is(:hover, :focus)::after {
 .journal tbody:hover { background: var(--hover); }
 .journal tbody tr:hover { background: transparent; }
 .journal .date { width: 18%; }
-.journal .tag { margin-left: 7px; color: var(--accent); font-size: 12px; }
+.description .tag { margin-left: 7px; color: var(--accent); font-size: 12px; }
+.description .flag { margin-right: 6px; color: var(--accent); font-weight: 700; }
+.journal .document { text-decoration: underline; text-underline-offset: 3px; }
 .journal tbody:target, .journal tbody.selected, .register tr.selected { background: var(--accent-soft); }
 .register tr[tabindex] { cursor: pointer; }
 .register tr.selected { box-shadow: inset 3px 0 var(--accent); }

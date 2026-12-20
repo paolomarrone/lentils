@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { evaluate, includesAccount, parseDay } from '../lentils.js';
@@ -65,7 +65,7 @@ function load_ledger(file, toDate) {
 		const ledger = evaluate(parsed);
 		const snapshot = toDate && parsed.statements.at(-1)?.date >= toDate
 			? evaluate(parsed, { before: toDate }) : ledger;
-		const last = ledger.statements.findLast(statement => statement.type !== 'commodity');
+		const last = ledger.statements.findLast(statement => statement.type !== 'commodity' && statement.type !== 'document');
 		return { parsed, ledger, snapshot, latest: last?.date.toISOString().slice(0, 10) };
 	} catch (error) {
 		throw new HttpError(422, error.message);
@@ -117,21 +117,36 @@ function serialize_entry(entry) {
 	};
 }
 
+function description(record) {
+	return record.type === 'document' ? basename(record.path) : record.info.slice(1, -1);
+}
+
 function serialize_record(record) {
-	return {
+	const result = {
 		source: record.source,
 		line: record.line,
 		date: record.date.toISOString(),
-		description: record.info.slice(1, -1),
-		tags: record.tags?.split(/\s+/) ?? [],
-		entries: record.entries.map(serialize_entry),
+		description: description(record),
+		tags: record.tags,
+		links: record.links,
 	};
+	if (record.type === 'document') {
+		const query = new URLSearchParams({ source: record.source, path: record.path });
+		return { ...result, account: record.account, document: '/api/document?' + query };
+	}
+	return { ...result, flag: record.flag, entries: record.entries.map(serialize_entry) };
 }
 
-function records_in_range(ledger, from, to) {
+function records_in_range(ledger, from, to, documents = false) {
 	return ledger.statements.filter(statement =>
-		statement.type === 'record' && (!from || statement.date >= from) && (!to || statement.date < to)
+		(statement.type === 'record' || documents && statement.type === 'document') &&
+		(!from || statement.date >= from) && (!to || statement.date < to)
 	);
+}
+
+function journal_labels(record) {
+	if (!record.tags) return [];
+	return [record.flag, ...record.tags, ...record.links].filter(Boolean);
 }
 
 function journal_filter(query) {
@@ -140,9 +155,9 @@ function journal_filter(query) {
 	const tags = journal_tags(query);
 	if (!text && !account && !tags.length) return;
 	return record => {
-		if (text && !record.info.slice(1, -1).toLowerCase().includes(text)) return false;
-		if (account && !record.entries.some(entry => includesAccount(account, entry.account))) return false;
-		const present = record.tags?.split(/\s+/) ?? [];
+		if (text && !description(record).toLowerCase().includes(text)) return false;
+		if (account && !(record.entries ?? [record]).some(entry => includesAccount(account, entry.account))) return false;
+		const present = journal_labels(record);
 		return tags.every(tag => present.includes(tag));
 	};
 }
@@ -244,9 +259,10 @@ function api_response(file, url) {
 	}
 	if (url.pathname === '/api/journal') {
 		const matches = journal_filter(query);
-		const records = records_in_range(ledger, range.fromDate, range.toDate).filter(record => !matches || matches(record));
+		const records = records_in_range(ledger, range.fromDate, range.toDate, report !== 'totals')
+			.filter(record => !matches || matches(record));
 		base.accounts = account_names(ledger);
-		base.tags = [...new Set(ledger.statements.flatMap(record => record.tags?.split(/\s+/) ?? []))]
+		base.tags = [...new Set(ledger.statements.flatMap(journal_labels))]
 			.sort((a, b) => a.localeCompare(b, 'en'));
 		if (report === 'totals') return { ...base, totals: journal_totals(ledger, records, query.get('account'), settings) };
 		return { ...base, records: records.map(serialize_record) };
@@ -272,6 +288,8 @@ function api_response(file, url) {
 				line: row.line,
 				date: row.date.toISOString(),
 				description: row.info.slice(1, -1),
+				flag: row.flag,
+				links: row.links,
 				entry: serialize_entry(row.entry),
 				match: selected?.has(row.entry),
 				balance: row.balance.toFixed(),
@@ -294,6 +312,44 @@ function send_json(response, status, value) {
 	send(response, status, 'application/json', JSON.stringify(value));
 }
 
+const document_types = new Map([
+	['.pdf', 'application/pdf'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'],
+	['.jpeg', 'image/jpeg'], ['.webp', 'image/webp'], ['.txt', 'text/plain; charset=utf-8'],
+]);
+
+function read_document(file, doc) {
+	if (!doc || isAbsolute(doc.path)) return;
+	try {
+		// Check the resolved path so symlinks cannot escape the ledger directory.
+		const root = join(realpathSync(dirname(file)), sep);
+		const path = realpathSync(resolve(root, dirname(doc.source), doc.path));
+		if (path.startsWith(root) && statSync(path).isFile()) return readFileSync(path);
+	} catch {
+		return;
+	}
+}
+
+function send_document(response, file, query) {
+	const { ledger } = load_ledger(file);
+	const source = query.get('source');
+	const path = query.get('path');
+	const doc = ledger.statements.find(st => st.type === 'document' && st.source === source && st.path === path);
+	const body = read_document(file, doc);
+	if (!body) return send(response, 404, 'text/plain', 'Document not found.');
+	const type = document_types.get(extname(doc.path).toLowerCase());
+	const disposition = type ? 'inline' : 'attachment';
+	const name = encodeURIComponent(basename(doc.path)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16));
+	response.writeHead(200, {
+		'content-type': type || 'application/octet-stream',
+		'content-disposition': `${disposition}; filename*=UTF-8''${name}`,
+		'content-length': body.length,
+		'cache-control': 'no-store',
+		'x-content-type-options': 'nosniff',
+		'cross-origin-resource-policy': 'same-origin',
+	});
+	response.end(body);
+}
+
 function create_zampone(file) {
 	const ledgerFile = resolve(file);
 	return http.createServer((request, response) => {
@@ -301,6 +357,10 @@ function create_zampone(file) {
 		try {
 			url = new URL(request.url, 'http://localhost');
 			if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+			if (url.pathname === '/api/document') {
+				send_document(response, ledgerFile, url.searchParams);
+				return;
+			}
 			if (url.pathname.startsWith('/api/')) {
 				send_json(response, 200, api_response(ledgerFile, url));
 				return;

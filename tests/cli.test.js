@@ -158,6 +158,25 @@ test('CLI displays commodity declarations and quoted properties in parse and bal
 	}
 });
 
+test('CLI prints document paths, flags and links without reading attachments', () => {
+	const source = `
+		2000-01-01 open Bank
+		2000-01-01 open Income
+		2000-01-02 document Bank "invoice 42.pdf" ^invoice-42
+		2000-01-03 ! "Payment" #work ^invoice-42
+			Bank 10 EUR
+			Income
+	`;
+	for (const command of ['parse', 'balance']) {
+		const result = runLedger([command, 'ledger.lentils'], source);
+		assert.equal(result.status, 0);
+		assert.ok(result.output.includes('2000-01-02 DOCUMENT Bank "invoice 42.pdf" ^invoice-42'));
+		assert.ok(result.output.includes('2000-01-03 ! "Payment" #work ^invoice-42'));
+	}
+	const result = runLedger(['register', 'ledger.lentils', 'Bank'], source);
+	assert.deepEqual(result.output.slice(1), ['2000-01-03 00:00:00\t! "Payment" ^invoice-42\tBank\t10 EUR\t10 EUR']);
+});
+
 test('CLI prints price and balance decimals without losing statement times', () => {
 	const result = runLedger(['parse', 'ledger.lentils'], `
 		2000-01-01 open Holdings

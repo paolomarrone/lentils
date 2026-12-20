@@ -12,5 +12,6 @@ install:V:
 	mkdir -p $LIB $BIN
 	cp $FILES $LIB
 	cp tests/test.lentils $LIB/example.lentils
+	cp tests/invoice-42.txt $LIB
 	cp lentils.rc $BIN/lentils
 	chmod +x $BIN/lentils

@@ -81,7 +81,7 @@ const grammar = (() => {
 	const number     = `[+-]?${decimal}`;
 	const commodity  = commodityPattern;
 	const info       = /"[^\"]+"/.source;
-	const tags       = /#\w+(?:\s+#\w+)*/.source;
+	const labels     = /(?:\s+(?:#\w+|\^\w[\w.-]*))*/.source;
 	const booking    = /AVG|FIFO/.source;
 	const property   = /(?<property_key>[A-Za-z_][\w.-]*):\s*(?<property_value>"(?:[^"\\]|\\.)*")/.source;
 	const s          = /\s+/.source;
@@ -98,7 +98,8 @@ const grammar = (() => {
 				`(?:${s}~${s}(?<bal_tolerance>${decimal}))?)|` +
 			`(price${s}(?<price_base>${commodity})${s}(?<price_amount>${number})${s}(?<price_quote>${commodity}))|` +
 			`(commodity${s}(?<commodity>${commodity}))|` +
-			`((?<record_info>${info})(${s}(?<record_tags>${tags}))?))` +
+			`((document${s}(?<doc_account>${account})${s}(?<doc_path>${info})|` +
+				`(?:(?<record_flag>!)${s})?(?<record_info>${info}))(?<labels>${labels})))` +
 		`)${endline}|` +
 		`^((?<entry_account>${account})` +
 			`(${s}(?<entry_amount>${number})${s}(?<entry_commodity>${commodity})` +
@@ -204,11 +205,18 @@ function parseLines(lines) {
 					properties: Object.create(null),
 				};
 			}
+			else if (groups.doc_account) {
+				statement = {
+					type: 'document',
+					account: groups.doc_account,
+					path: groups.doc_path.slice(1, -1),
+				};
+			}
 			else if (groups.record_info) {
 				statement = {
 					type: 'record',
+					flag: groups.record_flag,
 					info: groups.record_info,
-					tags: groups.record_tags,
 					entries: [],
 				};
 			}
@@ -241,6 +249,10 @@ function parseLines(lines) {
 				throw new Error('invalid line');
 			}
 
+			if (groups.labels !== undefined) {
+				statement.tags = groups.labels.match(/#\S+/g) ?? [];
+				statement.links = groups.labels.match(/\^\S+/g) ?? [];
+			}
 			statement.line = origin.line;
 			if (groups.date) {
 				const [day, time = '00:00:00'] = groups.date.split(/\s+/);
@@ -355,6 +367,11 @@ function buildAccounts(options, statements) {
 			}
 			break;
 		}
+		case 'document':
+			if (!accountsById[statement.account]) {
+				throw new Error(`${at}: unknown document account: ${statement.account}`);
+			}
+			break;
 		case 'record':
 			for (const entry of statement.entries) {
 				if (!accountsById[entry.account]?.open) {

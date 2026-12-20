@@ -102,6 +102,41 @@ test('parse rejects repeated property keys and malformed commodity declarations 
 	}
 });
 
+test('flags, links and documents leave postings and balances unchanged', () => {
+	const { statements, accounts } = evaluateLedger(`
+		2000-01-01 open Bank
+		2000-01-01 open Income
+		2000-01-02 document Bank "docs/città #1; 42.pdf" ^invoice-42 #work ; ^ignored
+		2000-01-03 ! "Payment" #work ^invoice-42 #bank ^order.7
+			Bank 10 EUR
+			Income
+		2000-01-03 balance Bank 10 EUR
+		2000-01-04 close Bank
+		2000-01-05 document Bank "closing.pdf"
+	`);
+	const doc = statements.find(statement => statement.type === 'document');
+	assert.equal(doc.account, 'Bank');
+	assert.equal(doc.path, 'docs/città #1; 42.pdf');
+	assert.deepEqual(doc.tags, ['#work']);
+	assert.deepEqual(doc.links, ['^invoice-42']);
+	const payment = statements.find(statement => statement.type === 'record');
+	assert.equal(payment.flag, '!');
+	assert.equal(payment.info, '"Payment"');
+	assert.deepEqual(payment.tags, ['#work', '#bank']);
+	assert.deepEqual(payment.links, ['^invoice-42', '^order.7']);
+	assert.equal(accountById(accounts, 'Income').commodities.EUR.toFixed(), '-10');
+});
+
+test('invalid flags, references and documents are rejected', () => {
+	for (const text of ['!! "a"', '! open A', '"a" !', '"a" ^', '"a" ^x^y',
+		'document A', 'document A file', 'document A ""', 'document "file"']) {
+		assertMessage(() => parseLedger('2000-01-01 ' + text), /Invalid line/);
+	}
+	assertMessage(() => parseLedger('2000-01-01 document A "file"\nA 1 EUR'), /entry for no record/);
+	assertMessage(() => evaluateLedger('2000-01-01 document A "file"'), /unknown document account: A/);
+	assertMessage(() => evaluateLedger('2000-01-01 open A\n2000-01-02 ! "a" ^x\nA 1 EUR'), /doesn't balance/);
+});
+
 test('open accounts default to the AVG booking method', () => {
 	const { accounts } = evaluateLedger(`
 		2000-01-01 open Assets

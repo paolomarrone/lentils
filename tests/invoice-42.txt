@@ -1,0 +1,5 @@
+Example invoice 42
+2040-01-05
+
+3 notebooks at 3.00 EUR each
+Total due   9.00 EUR

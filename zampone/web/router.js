@@ -9,7 +9,8 @@ function decode(value) {
 function journal_tags(query) {
 	const tags = new Set();
 	for (const tag of query.getAll('tag')) {
-		if (tag && tag !== '#') tags.add(tag.startsWith('#') ? tag : '#' + tag);
+		if (!tag || tag === '#' || tag === '^') continue;
+		tags.add(tag === '!' || tag.startsWith('^') || tag.startsWith('#') ? tag : '#' + tag);
 	}
 	return [...tags];
 }

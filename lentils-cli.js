@@ -111,12 +111,10 @@ function print_statements(options, statements, log = console.log) {
 			for (const [key, value] of Object.entries(st.properties)) {
 				log(`\t${key}: ${JSON.stringify(value)}`);
 			}
+		} else if (st.type == 'document') {
+			log(date, 'DOCUMENT', st.account, `"${st.path}"`, ...st.tags, ...st.links);
 		} else if (st.type == "record") {
-			if (st.tags) {
-				log(date, st.info, st.tags);
-			} else {
-				log(date, st.info);
-			}
+			log(date, [st.flag, st.info, ...st.tags, ...st.links].filter(Boolean).join(' '));
 			for (const entry of st.entries) {
 				log("\t", entry.account.padEnd(35, ' '), format_entry(entry));
 			}
@@ -133,9 +131,10 @@ function print_accounts(accounts, log = console.log) {
 
 function print_register(rows, log) {
 	log('Date\tDescription\tAccount\tPosting\tBalance');
-	for (const { date, info, entry, balance } of rows) {
+	for (const { date, info, flag, links, entry, balance } of rows) {
+		const description = [flag, info, ...links].filter(Boolean).join(' ');
 		log([
-			date.toISOString().slice(0, 19).replace('T', ' '), info, entry.account,
+			date.toISOString().slice(0, 19).replace('T', ' '), description, entry.account,
 			format_entry(entry), `${balance.toFixed()} ${entry.commodity}`,
 		].join('\t'));
 	}

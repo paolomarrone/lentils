@@ -1,5 +1,5 @@
 import Big from '../../big.mjs';
-import { el, empty, date_text, account_link, route_link } from './components.js';
+import { el, empty, date_text, account_link, reference_link, route_link } from './components.js';
 import { accounts_route, journal_route, location_for, record_id } from './router.js';
 import { compare_amounts, decimal_column, table_head } from './table.js';
 import { period_choices } from './period.js';
@@ -276,7 +276,10 @@ function register_table(route, { rows, mode, quote }) {
 		description.title = `View in journal · ${row.source}:${row.line}`;
 		const line = el('tr', { className: entry.inferred ? 'inferred' : '' }, [
 			el('td', { className: 'date' }, date_text(row.date)),
-			el('td', { className: 'description' }, description),
+			el('td', { className: 'description' }, [
+				...(row.flag ? [el('span', { className: 'flag', title: 'Needs review' }, row.flag)] : []),
+				description, ...row.links.map(link => reference_link(link, route)),
+			]),
 			...(showAccount ? [el('td', { className: 'posting-account' }, account_link(entry.account, route))] : []),
 			el('td', { className: 'amount' }, amount.format(entry.display)),
 			el('td', { className: 'balance' }, balance.format(balance_text(row))),

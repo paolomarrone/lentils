@@ -1,4 +1,4 @@
-import { date_text, el, empty, account_link, route_link } from './components.js';
+import { date_text, el, empty, account_link, reference_link, route_link } from './components.js';
 import { location_for, record_id } from './router.js';
 import { decimal_column, table_head } from './table.js';
 
@@ -15,15 +15,19 @@ function combobox(name, label, options = [], values, apply) {
 	const box = el('div', { className: 'combo' }, [picks, input, list]);
 	let current;
 
+	function option_text(value) {
+		return value === '!' ? '! Needs review' : value;
+	}
+
 	function draw() {
 		picks.replaceChildren();
 		input.placeholder = selected.size ? '' : label;
 		for (const value of selected) {
-			const remove = el('button', { type: 'button', 'aria-label': 'Remove ' + value }, '×');
+			const remove = el('button', { type: 'button', 'aria-label': 'Remove ' + option_text(value) }, '×');
 			remove.onclick = () => toggle(value);
 			picks.append(
 				el('input', { type: 'hidden', name, value }),
-				el('span', { className: 'pick' }, [el('span', { title: value }, value), remove])
+				el('span', { className: 'pick' }, [el('span', { title: value }, option_text(value)), remove])
 			);
 		}
 	}
@@ -41,8 +45,9 @@ function combobox(name, label, options = [], values, apply) {
 		const text = input.value.trim().toLowerCase();
 		list.replaceChildren();
 		for (const value of options) {
-			if (selected.has(value) || !value.toLowerCase().includes(text)) continue;
-			const option = el('div', { role: 'option', id: list.id + '-' + list.childElementCount }, value);
+			const label = option_text(value);
+			if (selected.has(value) || !label.toLowerCase().includes(text)) continue;
+			const option = el('div', { role: 'option', id: list.id + '-' + list.childElementCount }, label);
 			option.onclick = () => toggle(value);
 			list.append(option);
 		}
@@ -110,49 +115,56 @@ function journal_filters(route, data, apply) {
 		el('input', { type: 'search', name: 'text', value: route.text,
 			placeholder: 'Search descriptions', 'aria-label': 'Search descriptions' }),
 		combobox('account', 'All accounts', data.accounts, [route.accountId], apply),
-		combobox('tag', 'All tags', data.tags, route.tags, apply),
+		combobox('tag', 'Tags and links', data.tags, route.tags, apply),
 	];
 }
 
 function journal_page(route, { records }) {
-	if (!records.length) return empty('No transactions.');
-	const amount = decimal_column(records.flatMap(record => record.entries.map(entry => entry.display)));
+	if (!records.length) return empty('No journal entries.');
+	const amount = decimal_column(records.flatMap(record => record.entries?.map(entry => entry.display) ?? []));
 	const table = el('table', { className: 'journal' });
 
 	function tag_link(tag) {
 		const active = route.tags.includes(tag);
 		const tags = active ? route.tags.filter(value => value !== tag) : [...route.tags, tag];
-		const link = route_link(tag, location_for({ ...route, tags }), 'tag');
-		link.title = active ? 'Remove ' + tag : 'Filter by ' + tag;
+		const link = route_link(tag, location_for({ ...route, tags }), tag === '!' ? 'flag' : 'tag');
+		const label = tag === '!' ? 'Needs review' : tag;
+		link.title = active ? 'Remove ' + label : 'Filter by ' + label;
+		if (tag === '!') link.setAttribute('aria-label', link.title);
 		return link;
 	}
 
-	function transaction(record) {
-		const { entries } = record;
+	function journal_entry(record) {
+		const rows = record.entries?.length ?? 1;
 		const body = el('tbody', { id: record_id(record) });
-		for (const entry of entries) {
-			const row = el('tr', { className: entry.inferred ? 'inferred' : '' });
-			if (entry === entries[0]) {
-				row.append(
-					el('td', {
-						className: 'date', rowspan: entries.length, title: `${record.source}:${record.line}`,
-					}, date_text(record.date)),
-					el('td', { className: 'description', rowspan: entries.length }, [
-						record.description,
-						...record.tags.map(tag_link),
-					])
-				);
-			}
+		const first = body.insertRow();
+		const description = el('td', { className: 'description', rowspan: rows });
+		if (record.flag) description.append(tag_link(record.flag));
+		if (record.document) {
+			description.append(el('a', {
+				href: record.document, target: '_blank', rel: 'noopener', className: 'document', title: 'Open document',
+			}, record.description));
+		} else description.append(record.description);
+		description.append(...record.tags.map(tag_link), ...record.links.map(link => reference_link(link, route)));
+		first.append(el('td', {
+			className: 'date', rowspan: rows, title: `${record.source}:${record.line}`,
+		}, date_text(record.date)), description);
+		if (record.document) {
+			first.append(el('td', { className: 'posting-account', colspan: 2 }, account_link(record.account, route)));
+			return body;
+		}
+		for (const entry of record.entries) {
+			const row = entry === record.entries[0] ? first : body.insertRow();
+			if (entry.inferred) row.className = 'inferred';
 			row.append(
 				el('td', { className: 'posting-account' }, account_link(entry.account, route)),
 				el('td', { className: 'amount' }, amount.format(entry.display))
 			);
-			body.append(row);
 		}
 		return body;
 	}
 
-	const bodies = new Map(records.map(record => [record, transaction(record)]));
+	const bodies = new Map(records.map(record => [record, journal_entry(record)]));
 	const head = table_head([
 		{ label: 'Date', compare: (a, b) => a.date.localeCompare(b.date) },
 		{ label: 'Description', compare: (a, b) => a.description.localeCompare(b.description, 'en') },

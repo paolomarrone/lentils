@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -254,6 +254,80 @@ test('zampone returns JSON errors for invalid API requests', async () => {
 	});
 });
 
+test('links group documents and payments while only postings affect totals and registers', async t => {
+	const file = temporary_ledger(t, `2000-01-01 open Assets
+2000-01-01 open Assets:Bank
+2000-01-01 open Income
+2000-01-02 document Assets:Bank "invoice.pdf" ^inv-1 #work
+2000-02-01 ! "Deposit" ^inv-1 #work
+    Assets:Bank 2 EUR
+    Income
+2000-03-01 "Paid" #work ^inv-1
+    Assets:Bank 3 EUR
+    Income
+2000-04-01 "Other" ^inv-10
+    Assets:Bank 4 EUR
+    Income
+2001-01-01 document Assets "annual.pdf"
+`);
+	await with_server(async base => {
+		const get = async path => (await fetch(base + '/api/' + path)).json();
+		const group = 'journal?tag=%5Einv-1';
+		const { records, asOf } = await get(group);
+		assert.equal(asOf, '2000-04-01');
+		assert.deepEqual(records.map(row => row.description), ['invoice.pdf', 'Deposit', 'Paid']);
+		assert.equal(records[0].account, 'Assets:Bank');
+		assert.equal(records[1].flag, '!');
+		assert.deepEqual(records[2].links, ['^inv-1']);
+		const docs = await get(group + '&account=Assets&text=PDF&to=2000-01-31');
+		assert.deepEqual(docs.records, [records[0]]);
+		const flagged = await get(group + '&tag=!&tag=work');
+		assert.deepEqual(flagged.records, [records[1]]);
+		for (const mode of ['units', 'market']) {
+			const { totals } = await get(group + '&report=totals&account=Assets&commodity=EUR&mode=' + mode);
+			assert.deepEqual(totals[0].totals, [{ unit: 'EUR', values: ['5'] }]);
+		}
+		const { rows, valuation } = await get('register/Assets?tag=!&tag=%5Einv-1');
+		assert.deepEqual(rows.map(row => row.match), [true, false, false]);
+		assert.equal(rows[0].flag, '!');
+		assert.deepEqual(rows[0].links, ['^inv-1']);
+		assert.equal(valuation.closing, '9');
+	}, file);
+});
+
+test('Zampone opens declared files relative to their include and confines them to the ledger directory', async t => {
+	const file = temporary_ledger(t, '2000-01-01 open A\ninclude "nested/docs.lentils"');
+	const folder = join(dirname(file), 'nested');
+	mkdirSync(folder);
+	const bytes = Buffer.from([37, 80, 68, 70, 0, 255]);
+	writeFileSync(join(folder, "Città d'Italia (1) #1.PDF"), bytes);
+	writeFileSync(join(folder, 'note.html'), '<p>text</p>');
+	const outside = temporary_ledger(t, 'private');
+	symlinkSync(outside, join(folder, 'outside.pdf'));
+	writeFileSync(join(folder, 'docs.lentils'), `2000-01-01 document A "Città d'Italia (1) #1.PDF"
+2000-01-01 document A "note.html"
+2000-01-01 document A "missing.pdf"
+2000-01-01 document A "outside.pdf"
+2000-01-01 document A "${outside}"
+2000-01-01 document A "."
+`);
+	await with_server(async base => {
+		const { records } = await (await fetch(base + '/api/journal')).json();
+		const pdf = await fetch(base + records[0].document);
+		assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+		assert.equal(pdf.headers.get('content-disposition'),
+			"inline; filename*=UTF-8''Citt%C3%A0%20d%27Italia%20%281%29%20%231.PDF");
+		assert.deepEqual(Buffer.from(await pdf.arrayBuffer()), bytes);
+		const html = await fetch(base + records[1].document);
+		assert.match(html.headers.get('content-disposition'), /^attachment/);
+		assert.equal(html.headers.get('x-content-type-options'), 'nosniff');
+		for (const record of records.slice(2)) assert.equal((await fetch(base + record.document)).status, 404);
+		assert.equal((await fetch(base + '/api/document?source=ledger.lentils&path=ledger.lentils')).status, 404);
+		writeFileSync(file, '2000-01-01 open A');
+		assert.equal((await fetch(base + records[0].document)).status, 404);
+	}, file);
+});
+
 test('journal filters compose without hiding counterpart postings or changing filter choices', async t => {
 	const file = temporary_ledger(t, `2000-01-01 open Wallet
 2000-01-01 open Wallet:Card
@@ -421,7 +495,7 @@ test('register and valuation use the same exact amounts and respect the requeste
 
 test('journal context survives a different register, the account tree and a reload', () => {
 	const journal = {
-		view: 'journal', text: 'COFFEE & cake', tags: ['#food', '#work'], accountId: 'Expenses',
+		view: 'journal', text: 'COFFEE & cake', tags: ['#food', '#work', '!', '^invoice-42'], accountId: 'Expenses',
 		from: '2040-01-01', to: '2040-01-31',
 	};
 	const reload = route => parse_location(new URL(location_for(route), 'http://localhost'));

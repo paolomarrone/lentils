@@ -20,6 +20,8 @@ function register({ accounts, statements }, accountId, from, to) {
 				line: statement.line,
 				date: statement.date,
 				info: statement.info,
+				flag: statement.flag,
+				links: statement.links,
 				entry,
 				balance: totals[entry.commodity],
 			});
