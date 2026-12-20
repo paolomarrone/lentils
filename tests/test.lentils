@@ -1,83 +1,774 @@
-; Fictional example data: accounts, dates, amounts, and tickers are invented.
-option "booking_method" "AVG"
+; Two years at a fictional letterpress shop. All amounts and instruments are invented.
 option "currency" "EUR"
+option "booking_method" "FIFO"
 
-2040-01-01 open Assets
-2040-01-01 open Equity
-2040-01-01 open Expenses
-2040-01-01 open Income
-2040-01-01 open Assets:Cash
-2040-01-01 open Assets:Bank
-2040-01-01 open Assets:Bank:Checking
-2040-01-01 open Assets:Bank:Card
-2040-01-01 open Assets:Investments
-2040-01-01 open Assets:Investments:Average AVG
-2040-01-01 open Assets:Investments:FirstIn FIFO
-2040-01-01 open Assets:Investments:Transferred FIFO
-2040-01-01 open Equity:Opening
-2040-01-01 open Expenses:Supplies
-2040-01-01 open Expenses:Fees
-2040-01-01 open Income:CapitalGain
+2039-01-01 commodity LEAF
+    name: "Leaf Index Fund"
+2039-01-01 commodity BOND-45
+    name: "Orchard Notes 2045"
+2039-01-01 commodity DUNE
+    name: "Dune Paper Mills"
+    sector: "Materials"
 
-2040-01-02 "Example opening balance" #example
-    Assets:Cash 1000 EUR
-    Equity:Opening -1000 EUR
+include "quotes.lentils"
 
-2040-01-03 balance Assets:Cash 1000 EUR
-2040-01-03 close Equity:Opening
+2039-01-01 open Assets
+2039-01-01 open Assets:Bank
+2039-01-01 open Assets:Bank:Checking
+2039-01-01 open Assets:Bank:Reserve
+2039-01-01 open Assets:Bank:Dollars
+2039-01-01 open Assets:Till
+2039-01-01 open Assets:Receivables
+2039-01-01 open Assets:Equipment
+2039-01-01 open Assets:Investments
+2039-01-01 open Assets:Investments:Fund AVG
+2039-01-01 open Assets:Investments:Broker FIFO
+2039-01-01 open Assets:Investments:Long-Term
 
-2040-01-04 "Example bank transfer"
-    Assets:Cash -300 EUR
-    Assets:Bank:Checking 300 EUR
+2039-01-01 open Liabilities
+2039-01-01 open Liabilities:Card
+2039-01-01 open Liabilities:Press-Loan
+2039-01-01 open Liabilities:Deposits
+2039-01-01 open Equity
+2039-01-01 open Equity:Opening
+2039-01-01 open Equity:Drawings
 
-2040-01-05 "Example card top-up"
-    Assets:Bank:Checking -60 EUR
-    Assets:Bank:Card 59 EUR
-    Expenses:Fees 1 EUR
+2039-01-01 open Income
+2039-01-01 open Income:Printing
+2039-01-01 open Income:Workshops
+2039-01-01 open Income:Interest
+2039-01-01 open Income:Dividends
+2039-01-01 open Income:Capital-Gains
 
-2040-01-05 document Expenses:Supplies "invoice-42.txt" ^invoice-42
+2039-01-01 open Expenses
+2039-01-01 open Expenses:Studio
+2039-01-01 open Expenses:Studio:Rent
+2039-01-01 open Expenses:Studio:Utilities
+2039-01-01 open Expenses:Materials
+2039-01-01 open Expenses:Materials:Paper
+2039-01-01 open Expenses:Materials:Ink
+2039-01-01 open Expenses:Postage
+2039-01-01 open Expenses:Repairs
+2039-01-01 open Expenses:Events
+2039-01-01 open Expenses:Interest
+2039-01-01 open Expenses:Fees
+2039-01-01 open Expenses:Depreciation
 
-2040-01-06 ! "Example supplies" ^invoice-42
-    Assets:Bank:Card -9 EUR
-    Expenses:Supplies 9 EUR
+; Winter 2039 — a second-hand press
 
-2040-01-07 "Example currency exchange"
-    Assets:Cash -20 EUR
-    Assets:Cash 25 USD @ 0.8 EUR
+2039-01-01 "Opening balances"
+    Assets:Bank:Checking        6500 EUR
+    Assets:Bank:Reserve         2000 EUR
+    Assets:Till                  150 EUR
+    Equity:Opening
 
-2040-01-08 "Example average-cost purchase" #fund #buy
-    Assets:Investments:Average 6 DEMOFUND {10 EUR}
-    Assets:Cash -60 EUR
+2039-01-02 balance Assets:Bank 8500 EUR
+2039-01-02 close Equity:Opening
 
-2040-01-09 "Example average-cost addition" #fund #buy
-    Assets:Investments:Average 4 DEMOFUND {{60 EUR}}
-    Assets:Cash -60 EUR
+2039-01-02 "January rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
 
-2040-01-10 "Example FIFO purchase" #bond #buy
-    Assets:Investments:FirstIn 3 DEMOBOND {20 EUR}
-    Assets:Cash -60 EUR
+2039-01-04 09:00 "Equipment loan" ^press
+    Assets:Bank:Checking        3600 EUR
+    Liabilities:Press-Loan
 
-2040-01-11 "Example FIFO addition" #bond #buy
-    Assets:Investments:FirstIn 2 DEMOBOND {{60 EUR}}
-    Assets:Cash -60 EUR
+2039-01-04 15:30 "Platen press and delivery" ^press
+    Assets:Equipment            4800 EUR
+    Assets:Bank:Checking
 
-2040-01-12 "Example investment transfer"
-    Assets:Investments:FirstIn -1 DEMOBOND {}
-    Assets:Investments:Transferred 1 DEMOBOND {}
+2039-01-04 16:00 balance Assets:Bank:Checking 4680 EUR
 
-2040-01-13 "Example average-cost sale" #fund #sell
-    Assets:Investments:Average -2 DEMOFUND {} @ 15 EUR
-    Assets:Cash 30 EUR
-    Income:CapitalGain
+2039-01-09 "Cotton stock and black ink" #supplies
+    Expenses:Materials:Paper  286.40 EUR
+    Expenses:Materials:Ink     68.50 EUR
+    Liabilities:Card
 
-2040-01-14 "Example FIFO sale" #bond #sell
-    Assets:Investments:FirstIn -3 DEMOBOND {} @@ 90 EUR
-    Assets:Cash 89 EUR
-    Expenses:Fees 1 EUR
-    Income:CapitalGain
+2039-01-17 "Opening night posters" #posters
+    Assets:Bank:Checking        1420 EUR
+    Income:Printing
 
-2040-01-15 balance Assets 849 EUR
-2040-01-15 balance Assets 25 USD
-2040-01-15 balance Assets 8 DEMOFUND
-2040-01-15 balance Assets 2 DEMOBOND
-2040-01-15 balance Income:CapitalGain -26 EUR
+2039-01-22 "First typesetting workshop" #class
+    Assets:Till                  360 EUR
+    Income:Workshops
+
+2039-01-28 "Deposit weekend takings"
+    Assets:Till                 -350 EUR
+    Assets:Bank:Checking
+
+2039-01-31 balance Assets:Till 160 EUR
+2039-01-31 balance Liabilities:Card -354.90 EUR
+
+2039-02-01 "February rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-02-04 "Pay January card statement" #card
+    Liabilities:Card          354.90 EUR
+    Assets:Bank:Checking
+
+2039-02-06 "Bookshop gift vouchers" #retail
+    Assets:Bank:Checking         940 EUR
+    Income:Printing
+
+2039-02-14 "Replacement rollers" #repairs ^press
+    Expenses:Repairs          325.50 EUR
+    Assets:Bank:Checking
+
+2039-02-22 "Two evenings of typesetting" #class
+    Assets:Bank:Checking         640 EUR
+    Income:Workshops
+
+2039-03-01 "March rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-03-08 "Spring seed packets"
+    Assets:Bank:Checking        1680 EUR
+    Income:Printing
+
+2039-03-15 "First quarter electricity" #utilities
+    Expenses:Studio:Utilities 187.60 EUR
+    Assets:Bank:Checking
+
+2039-03-22 "Set aside cash for repairs"
+    Assets:Bank:Reserve          600 EUR
+    Assets:Bank:Checking
+
+2039-03-29 "First loan instalment" #loan ^press
+    Liabilities:Press-Loan       900 EUR
+    Expenses:Interest             36 EUR
+    Assets:Bank:Checking
+
+2039-03-31 "Reserve interest" #interest
+    Assets:Bank:Reserve        8.375 EUR
+    Income:Interest
+
+; The statement rounds to cents. Keep the extra half cent on the books.
+2039-03-31 balance Assets:Bank:Reserve 2608.38 EUR ~ 0.005
+
+; Spring — foreign orders and two purchases of the same fund
+
+2039-04-01 "April rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-04-05 "Exchange euros for dollars" #fx
+    Assets:Bank:Dollars          500 USD @@ 440 EUR
+    Assets:Bank:Checking        -440 EUR
+
+2039-04-06 "Leaf spring subscription" #buy #fund
+    Assets:Investments:Fund       12 LEAF {40 EUR}
+    Assets:Bank:Checking
+
+2039-04-12 "Enamel ink samples" #supplies #import
+    Expenses:Materials:Ink        75 USD
+    Assets:Bank:Dollars
+
+2039-04-20 "Field guide covers" #books
+    Assets:Bank:Checking        1175 EUR
+    Income:Printing
+
+2039-04-24 "Owner draw" #draw
+    Equity:Drawings             1500 EUR
+    Assets:Bank:Checking
+
+2039-05-01 "May rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-05-07 "First overseas edition" #export #books
+    Assets:Bank:Dollars          400 USD @ 0.90 EUR
+    Income:Printing
+
+2039-05-09 "Air mail and packing" #export
+    Expenses:Postage           64.80 EUR
+    Liabilities:Card
+
+2039-05-15 "Marbled endpapers" #supplies #books
+    Expenses:Materials:Paper     240 EUR
+    Liabilities:Card
+
+2039-05-24 "Weekend binding course" #class #books
+    Assets:Bank:Checking        1080 EUR
+    Income:Workshops
+
+2039-06-01 "June rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-06-03 "Pay May card statement" #card
+    Liabilities:Card          304.80 EUR
+    Assets:Bank:Checking
+
+2039-06-08 "Leaf summer subscription" #buy #fund
+    Assets:Investments:Fund        8 LEAF {{360 EUR}}
+    Assets:Bank:Checking
+
+2039-06-08 balance Assets:Investments 20 LEAF
+
+2039-06-12 "Summer concert series" #posters
+    Assets:Bank:Checking        2320 EUR
+    Income:Printing
+
+2039-06-17 "Second quarter electricity" #utilities
+    Expenses:Studio:Utilities 124.55 EUR
+    Assets:Bank:Checking
+
+2039-06-28 "Second loan instalment" #loan ^press
+    Liabilities:Press-Loan       900 EUR
+    Expenses:Interest             27 EUR
+    Assets:Bank:Checking
+
+2039-06-30 "Reserve interest" #interest
+    Assets:Bank:Reserve        8.625 EUR
+    Income:Interest
+
+2039-06-30 balance Assets:Bank:Reserve 2617 EUR
+2039-06-30 balance Assets:Bank:Dollars 825 USD
+2039-06-30 balance Liabilities:Press-Loan -1800 EUR
+
+; Summer — a weekend stall, with card proceeds settling after it closes
+
+2039-07-01 "July rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-07-05 "Art fair pitch" #fair
+    Expenses:Events              125 EUR
+    Assets:Bank:Checking
+
+2039-07-12 "Orchard notes, first lot" #buy #bond
+    Assets:Investments:Broker      5 BOND-45 {96 EUR}
+    Assets:Bank:Checking
+
+2039-07-16 "Fair posters and postcards" #fair #supplies
+    Expenses:Materials:Paper     155 EUR
+    Expenses:Materials:Ink     42.50 EUR
+    Assets:Bank:Checking
+
+2039-07-23 open Assets:Pop-Up
+2039-07-23 open Assets:Pop-Up:Cards
+
+2039-07-23 08:15 "Float for the stall" #fair
+    Assets:Pop-Up                100 EUR
+    Assets:Till
+
+2039-07-23 18:30 "Saturday print sales" #fair #retail
+    Assets:Pop-Up                245 EUR
+    Assets:Pop-Up:Cards          580 EUR
+    Income:Printing
+
+2039-07-24 17:20 "Sunday print sales" #fair #retail
+    Assets:Pop-Up                188 EUR
+    Assets:Pop-Up:Cards          415 EUR
+    Income:Printing
+
+2039-07-24 18:00 "Return the cash box" #fair
+    Assets:Pop-Up               -533 EUR
+    Assets:Till
+
+2039-07-24 18:00 balance Assets:Pop-Up 995 EUR
+2039-07-24 18:00 close Assets:Pop-Up
+
+2039-07-26 "Card processor payout" #fair #card
+    Assets:Pop-Up:Cards         -995 EUR
+    Expenses:Fees              14.93 EUR
+    Assets:Bank:Checking
+
+2039-07-26 balance Assets:Pop-Up:Cards 0 EUR
+2039-07-26 close Assets:Pop-Up:Cards
+
+2039-08-01 "August rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-08-04 "Deposit fair cash" #fair
+    Assets:Till                 -450 EUR
+    Assets:Bank:Checking
+
+2039-08-11 "Press overhaul during shutdown" #repairs ^press
+    Expenses:Repairs            1190 EUR
+    Assets:Bank:Checking
+
+2039-08-29 "Autumn class bookings" #class
+    Assets:Bank:Checking         480 EUR
+    Liabilities:Deposits
+
+2039-09-01 "September rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-09-10 "Autumn class, balance on the day" #class
+    Liabilities:Deposits         480 EUR
+    Assets:Till                  240 EUR
+    Income:Workshops
+
+2039-09-11 "Orchard notes, second lot" #buy #bond
+    Assets:Investments:Broker      4 BOND-45 {{396 EUR}}
+    Assets:Bank:Checking
+
+2039-09-14 "Third quarter electricity" #utilities
+    Expenses:Studio:Utilities 113.20 EUR
+    Assets:Bank:Checking
+
+2039-09-18 "Museum exhibition catalogue" #books
+    Assets:Bank:Checking        2150 EUR
+    Income:Printing
+
+2039-09-29 "Third loan instalment" #loan ^press
+    Liabilities:Press-Loan       900 EUR
+    Expenses:Interest             18 EUR
+    Assets:Bank:Checking
+
+; Autumn — transfer two old notes, then sell across the remaining lots
+
+2039-10-01 "October rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-10-04 "Move two notes to custody" #bond #transfer
+    Assets:Investments:Long-Term   2 BOND-45 {}
+    Assets:Investments:Broker     -2 BOND-45 {}
+
+2039-10-16 "Trim the Leaf holding" #sell #fund
+    Assets:Investments:Fund       -5 LEAF {} @ 50 EUR
+    Assets:Bank:Checking         249 EUR
+    Expenses:Fees                  1 EUR
+    Income:Capital-Gains
+
+2039-10-17 "Sell four Orchard notes" #sell #bond
+    Assets:Investments:Broker     -4 BOND-45 {} @@ 380 EUR
+    Assets:Bank:Checking         378 EUR
+    Expenses:Fees                  2 EUR
+    Income:Capital-Gains
+
+2039-10-17 balance Assets:Investments 5 BOND-45
+2039-10-17 balance Assets:Investments 15 LEAF
+2039-10-17 balance Income:Capital-Gains -33 EUR
+
+2039-10-21 "Botanical calendars" #retail
+    Assets:Bank:Checking        1640 EUR
+    Income:Printing
+
+2039-10-28 "Owner draw" #draw
+    Equity:Drawings             2500 EUR
+    Assets:Bank:Checking
+
+2039-11-01 "November rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-11-07 "Winter stock order" #supplies
+    Expenses:Materials:Paper     510 EUR
+    Expenses:Materials:Ink     85.75 EUR
+    Liabilities:Card
+
+2039-11-19 "Holiday card workshop" #class #retail
+    Assets:Till                  528 EUR
+    Income:Workshops
+
+2039-11-22 "Shop orders for calendars" #retail
+    Assets:Bank:Checking        2475 EUR
+    Income:Printing
+
+2039-12-01 "December rent" #rent
+    Expenses:Studio:Rent         620 EUR
+    Assets:Bank:Checking
+
+2039-12-03 document Assets:Receivables "invoice-42.txt" ^invoice-42 #posters
+
+2039-12-03 "Theatre posters delivered" ^invoice-42 #posters
+    Assets:Receivables          1800 EUR
+    Income:Printing
+
+2039-12-05 "Pay November card statement" #card
+    Liabilities:Card          595.75 EUR
+    Assets:Bank:Checking
+
+2039-12-11 "Theatre, first payment" ^invoice-42 #posters
+    Assets:Bank:Checking         600 EUR
+    Assets:Receivables
+
+2039-12-14 "Fourth quarter electricity" #utilities
+    Expenses:Studio:Utilities 213.40 EUR
+    Assets:Bank:Checking
+
+2039-12-21 "Christmas market" #retail
+    Assets:Till                  680 EUR
+    Income:Printing
+
+2039-12-27 "Final loan instalment" #loan ^press
+    Liabilities:Press-Loan       900 EUR
+    Expenses:Interest              9 EUR
+    Assets:Bank:Checking
+
+2039-12-27 balance Liabilities:Press-Loan 0 EUR
+2039-12-27 close Liabilities:Press-Loan
+
+2039-12-31 "Annual depreciation" ^press
+    Expenses:Depreciation        480 EUR
+    Assets:Equipment
+
+2039-12-31 balance Assets:Receivables 1200 EUR
+2039-12-31 balance Assets:Equipment 4320 EUR
+2039-12-31 balance Liabilities 0 EUR
+2039-12-31 balance Assets:Bank:Checking 2688.87 EUR
+
+; Winter 2040 — collect last year's receivable and take a deposit
+
+2040-01-01 "January rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-01-03 "Deposit holiday takings"
+    Assets:Till                -1400 EUR
+    Assets:Bank:Checking
+
+2040-01-12 "Theatre, final payment" ^invoice-42 #posters
+    Assets:Bank:Checking        1200 EUR
+    Assets:Receivables
+
+2040-01-12 balance Assets:Receivables 0 EUR
+
+2040-01-19 "Atlas commission, advance" #books ^atlas
+    Assets:Bank:Checking         960 EUR
+    Liabilities:Deposits
+
+2040-01-25 "Handmade paper for the atlas" #books #supplies ^atlas
+    Expenses:Materials:Paper     730 EUR
+    Liabilities:Card
+
+2040-01-31 "Damaged sheets returned" #books #refund ^atlas
+    Expenses:Materials:Paper     -65 EUR
+    Liabilities:Card
+
+2040-02-01 "February rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-02-05 "Pay January card statement" #card
+    Liabilities:Card             665 EUR
+    Assets:Bank:Checking
+
+2040-02-13 "Atlas plates and ink" #books #supplies ^atlas
+    Expenses:Materials:Ink     92.40 EUR
+    Expenses:Materials:Paper     115 EUR
+    Assets:Bank:Checking
+
+2040-02-21 "Winter wedding invitations" #retail
+    Assets:Bank:Checking         890 EUR
+    Income:Printing
+
+2040-02-29 10:00 "Atlas delivered, apply advance" #books ^atlas
+    Income:Printing            -3200 EUR
+    Liabilities:Deposits         960 EUR
+    Assets:Receivables
+
+2040-02-29 10:00 balance Assets:Receivables 2240 EUR
+2040-02-29 10:00 balance Liabilities:Deposits 0 EUR
+
+2040-03-01 "March rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-03-05 "Fractional shares in Dune" #buy #shares
+    Assets:Investments:Broker    7.5 DUNE {20 USD} @ 20 USD
+    Assets:Bank:Dollars
+
+2040-03-09 "Atlas paid in full" #books ^atlas
+    Assets:Receivables         -2240 EUR
+    Assets:Bank:Checking
+
+2040-03-14 "First quarter electricity" #utilities
+    Expenses:Studio:Utilities 196.80 EUR
+    Assets:Bank:Checking
+
+2040-03-20 "Owner draw" #draw
+    Equity:Drawings             2000 EUR
+    Assets:Bank:Checking
+
+2040-03-30 "Woodcut workshop" #class
+    Assets:Bank:Checking         780 EUR
+    Income:Workshops
+
+2040-03-31 balance Assets:Bank:Dollars 675 USD
+2040-03-31 balance Assets:Receivables 0 EUR
+
+; Spring — a dollar dividend and a conversion with a separate fee
+
+2040-04-01 "April rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-04-08 "Festival wayfinding signs" #posters
+    Assets:Bank:Checking        2350 EUR
+    Income:Printing
+
+2040-04-11 "Dune distribution" #shares #dividend
+    Assets:Bank:Dollars         4.50 USD
+    Income:Dividends
+
+2040-04-17 "Convert part of the dollar balance" #fx
+    Assets:Bank:Dollars         -500 USD @ 0.84 EUR
+    Assets:Bank:Checking         418 EUR
+    Expenses:Fees                  2 EUR
+
+2040-04-28 "Move festival proceeds to reserve" #transfer
+    Assets:Bank:Reserve         1000 EUR
+    Assets:Bank:Checking
+
+2040-05-01 "May rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-05-03 "Bindery materials" #books #supplies
+    Expenses:Materials:Paper  432.60 EUR
+    Liabilities:Card
+
+2040-05-12 "Public library print day" #class #books
+    Assets:Bank:Checking         820 EUR
+    Income:Workshops
+
+2040-05-24 "Overseas bookplates" #export #books
+    Assets:Bank:Dollars          620 USD
+    Income:Printing
+
+2040-05-27 "Tracked parcel" #export
+    Expenses:Postage           48.20 EUR
+    Liabilities:Card
+
+2040-06-01 "June rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-06-04 "Pay May card statement" #card
+    Liabilities:Card          480.80 EUR
+    Assets:Bank:Checking
+
+2040-06-08 "Second quarter electricity" #utilities
+    Expenses:Studio:Utilities 138.90 EUR
+    Assets:Bank:Checking
+
+2040-06-15 "Museum shop reprint" #books #retail
+    Assets:Bank:Checking        1980 EUR
+    Income:Printing
+
+2040-06-30 "Reserve interest" #interest
+    Assets:Bank:Reserve        18.20 EUR
+    Income:Interest
+
+2040-06-30 balance Assets:Bank:Reserve 3635.20 EUR
+2040-06-30 balance Assets:Bank:Dollars 799.50 USD
+2040-06-30 balance Liabilities:Card 0 EUR
+
+; Summer — the same stall reopens, this time with a refund
+
+2040-07-01 "July rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-07-03 "Art fair pitch" #fair
+    Expenses:Events              155 EUR
+    Assets:Bank:Checking
+
+2040-07-15 "Packing paper for the stall" #fair #supplies
+    Expenses:Materials:Paper      52 EUR
+    Assets:Till
+
+2040-07-21 open Assets:Pop-Up
+2040-07-21 open Assets:Pop-Up:Cards
+
+2040-07-21 08:15 "Float for the stall" #fair
+    Assets:Pop-Up                100 EUR
+    Assets:Till
+
+2040-07-21 17:00 "Saturday print sales" #fair #retail
+    Assets:Pop-Up                308 EUR
+    Assets:Pop-Up:Cards          748 EUR
+    Income:Printing
+
+2040-07-21 17:45 "Return a damaged print" #fair #refund
+    Assets:Pop-Up:Cards          -36 EUR
+    Income:Printing
+
+2040-07-22 17:00 "Sunday print sales" #fair #retail
+    Assets:Pop-Up                225 EUR
+    Assets:Pop-Up:Cards          684 EUR
+    Income:Printing
+
+2040-07-22 17:30 "Return the cash box" #fair
+    Assets:Pop-Up               -633 EUR
+    Assets:Till
+
+2040-07-22 17:30 close Assets:Pop-Up
+2040-07-22 17:30 balance Assets:Pop-Up:Cards 1396 EUR
+
+2040-07-24 "Card processor payout" #fair #card
+    Assets:Pop-Up:Cards        -1396 EUR
+    Expenses:Fees              20.94 EUR
+    Assets:Bank:Checking
+
+2040-07-24 balance Assets:Pop-Up:Cards 0 EUR
+2040-07-24 close Assets:Pop-Up:Cards
+
+2040-07-26 "Deposit fair cash" #fair
+    Assets:Till                 -520 EUR
+    Assets:Bank:Checking
+
+2040-08-01 "August rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-08-06 "Broken flywheel and labour" #repairs ^press
+    Expenses:Repairs            2850 EUR
+    Assets:Bank:Checking
+
+2040-08-07 "Draw on the repair reserve" #repairs #transfer
+    Assets:Bank:Reserve        -2400 EUR
+    Assets:Bank:Checking
+
+2040-08-26 "Owner draw" #draw
+    Equity:Drawings             2700 EUR
+    Assets:Bank:Checking
+
+2040-09-01 "September rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-09-07 "Night school posters" #posters
+    Assets:Bank:Checking        1650 EUR
+    Income:Printing
+
+2040-09-12 "Third quarter electricity" #utilities
+    Expenses:Studio:Utilities 146.35 EUR
+    Assets:Bank:Checking
+
+2040-09-18 "Ink from overseas" #import #supplies
+    Expenses:Materials:Ink    119.50 USD
+    Assets:Bank:Dollars
+
+2040-09-24 "Dune distribution" #shares #dividend
+    Assets:Bank:Dollars            6 USD
+    Income:Dividends
+
+2040-09-29 "Linocut class" #class
+    Assets:Till                  415 EUR
+    Income:Workshops
+
+; Autumn — holiday orders, card purchases and a payment still under review
+
+2040-10-01 "October rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-10-04 "Calendar stock" #supplies ^calendar
+    Expenses:Materials:Paper     580 EUR
+    Expenses:Materials:Ink       108 EUR
+    Liabilities:Card
+
+2040-10-10 "Calendars, wholesale order" #retail ^calendar
+    Assets:Bank:Checking        2160 EUR
+    Income:Printing
+
+2040-10-16 "Postage for wholesale orders" ^calendar
+    Expenses:Postage           84.50 EUR
+    Assets:Bank:Checking
+
+2040-10-23 "Rebuild the repair reserve" #transfer
+    Assets:Bank:Reserve          800 EUR
+    Assets:Bank:Checking
+
+2040-10-31 balance Liabilities:Card -688 EUR
+
+2040-11-01 "November rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-11-05 "Pay October card statement" #card
+    Liabilities:Card             688 EUR
+    Assets:Bank:Checking
+
+2040-11-10 "Bookplate workshop" #class #books
+    Assets:Bank:Checking         975 EUR
+    Income:Workshops
+
+2040-11-15 "Extra calendar run" #retail ^calendar
+    Assets:Bank:Checking        1650 EUR
+    Income:Printing
+
+2040-11-23 "Limited edition covers" #books #export
+    Assets:Bank:Dollars          564 USD
+    Income:Printing
+
+2040-11-26 "Holiday market stall" #fair
+    Expenses:Events              205 EUR
+    Assets:Bank:Checking
+
+2040-11-28 "Owner draw" #draw
+    Equity:Drawings             3000 EUR
+    Assets:Bank:Checking
+
+2040-12-01 "December rent" #rent
+    Expenses:Studio:Rent         650 EUR
+    Assets:Bank:Checking
+
+2040-12-03 "Convert overseas takings" #fx
+    Assets:Bank:Dollars        -1000 USD @@ 800 EUR
+    Assets:Bank:Checking
+
+2040-12-06 "Holiday market takings" #fair #retail
+    Assets:Till                  390 EUR
+    Assets:Bank:Checking        1785 EUR
+    Expenses:Fees                 15 EUR
+    Income:Printing
+
+2040-12-09 "Deposit the weekend cash"
+    Assets:Till                 -800 EUR
+    Assets:Bank:Checking
+
+2040-12-11 "Fourth quarter electricity" #utilities
+    Expenses:Studio:Utilities 195.65 EUR
+    Assets:Bank:Checking
+
+2040-12-13 "Winter paper order" #supplies #card ^paper-order
+    Expenses:Materials:Paper     375 EUR
+    Liabilities:Card
+
+2040-12-18 ! "Possible duplicate paper charge" #supplies #card ^paper-order
+    Expenses:Materials:Paper     375 EUR
+    Liabilities:Card
+
+2040-12-20 "New year concert posters" #posters
+    Assets:Bank:Checking        1240 EUR
+    Income:Printing
+
+2040-12-23 "January workshop deposits" #class
+    Assets:Bank:Checking         420 EUR
+    Liabilities:Deposits
+
+2040-12-28 "Owner draw" #draw
+    Equity:Drawings             2000 EUR
+    Assets:Bank:Checking
+
+2040-12-31 09:00 "Reserve interest" #interest
+    Assets:Bank:Reserve        14.80 EUR
+    Income:Interest
+
+2040-12-31 16:00 "Annual depreciation" ^press
+    Expenses:Depreciation        480 EUR
+    Assets:Equipment
+
+2040-12-31 23:59:59 "Year-end account fee" #fees
+    Expenses:Fees               4.50 EUR
+    Assets:Bank:Checking
+
+2040-12-31 23:59:59 balance Assets:Bank:Checking 6184.03 EUR
+2040-12-31 23:59:59 balance Assets:Bank:Reserve 2050 EUR
+2040-12-31 23:59:59 balance Assets:Bank:Dollars 250 USD
+2040-12-31 23:59:59 balance Assets:Till 157 EUR
+2040-12-31 23:59:59 balance Assets 12231.03 EUR
+2040-12-31 23:59:59 balance Assets:Investments 7.5 DUNE
+2040-12-31 23:59:59 balance Assets:Investments 15 LEAF
+2040-12-31 23:59:59 balance Assets:Investments 5 BOND-45
+2040-12-31 23:59:59 balance Liabilities -1170 EUR

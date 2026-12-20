@@ -24,8 +24,8 @@ Run from the repository root with Node.js. No build step or npm install is neede
 ```sh
 node lentils-cli.js parse tests/test.lentils
 node lentils-cli.js balance tests/test.lentils
-node lentils-cli.js balance tests/test.lentils --at 2040-01-31
-node lentils-cli.js register tests/test.lentils Assets --from 2040-01-01 --to 2040-01-31
+node lentils-cli.js balance tests/test.lentils --at 2039-12-31
+node lentils-cli.js register tests/test.lentils Assets:Receivables --from 2039-12-01 --to 2040-01-31
 ```
 
 Replace `tests/test.lentils` with your ledger path. Run tests with `npm test`.
@@ -91,8 +91,24 @@ Changing it leaves the file and CLI balances alone.
   lot falls back to its cost and is marked **At cost**. If a conversion is
   missing, the balance shows the unconverted remainder beside the partial total.
 
-For example, the sample ledger ends with `Assets` worth 1015 EUR at cost
-and 1049 EUR at market. Select the balance to inspect the original units and lots.
+### Explore the example
+
+[The sample ledger](tests/test.lentils) follows a fictional letterpress shop
+through 2039 and 2040. Keep [quotes.lentils](tests/quotes.lentils) and
+[invoice-42.txt](tests/invoice-42.txt) beside it. Everything works offline.
+
+- Open `Assets:Bank:Checking` and zoom from two years of monthly flows down
+  to the loan and press purchase on January 4, 2039.
+- In **Journal**, follow `^invoice-42` from the theatre posters to both payments.
+  At year-end the theatre still owes 1200 EUR. The January payment clears it.
+  Select `! Needs review` and follow `^paper-order` to compare two card charges.
+- In **Holdings**, set **To** to June 8, 2039. The two LEAF purchases have
+  an average cost of 42 EUR. The first market quote arrives on June 30.
+  In October, a transfer and a sale leave five BOND-45 notes in two accounts.
+- At the end of 2040, `Assets` total 13670.03 EUR at cost and 13840.03 EUR
+  at market. The 170 EUR difference is the unrealized gain in **Holdings**.
+
+### Reports and navigation
 
 - **Accounts** shows balances including subaccounts. Set **To** for a snapshot.
   Add **From** to compare opening balance, net change and closing balance.

@@ -1,5 +1,13 @@
-Example invoice 42
-2040-01-05
+Letterpress studio                              Invoice 42
+3 December 2039
 
-3 notebooks at 3.00 EUR each
-Total due   9.00 EUR
+Theatre programme posters
+Two colours on uncoated stock, A2
+
+600 copies at 3.00 EUR                         1800.00 EUR
+
+Payment schedule
+First instalment by 15 December 2039            600.00 EUR
+Balance by 15 January 2040                     1200.00 EUR
+
+Fictional invoice for the Lentils example ledger.

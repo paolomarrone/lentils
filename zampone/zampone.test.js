@@ -74,38 +74,38 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 
 test('zampone exposes account snapshots, registers, and journal records', async () => {
 	await with_server(async base => {
-		const accountsResponse = await fetch(`${base}/api/accounts?to=2040-01-09`);
+		const accountsResponse = await fetch(`${base}/api/accounts?to=2039-06-08`);
 		const accounts = await accountsResponse.json();
 		assert.equal(accountsResponse.status, 200);
 		assert.equal(accounts.file, 'test.lentils');
-		assert.deepEqual(accounts.accounts.find(account => account.id === 'Assets:Cash').balances,
-			['560 EUR', '25 USD']);
-		assert.deepEqual(accounts.accounts.find(account => account.id === 'Assets:Investments:FirstIn').balances, []);
+		assert.deepEqual(accounts.accounts.find(account => account.id === 'Assets:Bank').balances,
+			['5984.575 EUR', '825 USD']);
+		assert.deepEqual(accounts.accounts.find(account => account.id === 'Assets:Investments:Broker').balances, []);
 		assert.deepEqual(accounts.accounts.find(account => account.id === 'Assets:Investments').breakdown,
-			['10 DEMOFUND {12 EUR} (2040-01-09)']);
+			['20 LEAF {42 EUR} (2039-06-08)']);
 
-		const registerResponse = await fetch(`${base}/api/register/Assets%3AInvestments?from=2040-01-10&to=2040-01-14`);
+		const registerResponse = await fetch(`${base}/api/register/Assets%3AInvestments?from=2039-10-04&to=2039-10-17`);
 		const accountRegister = await registerResponse.json();
 		assert.equal(registerResponse.status, 200);
 		assert.equal(accountRegister.account.id, 'Assets:Investments');
 		assert.equal(accountRegister.commodity, 'EUR');
-		assert.deepEqual(accountRegister.account.balances, ['2 DEMOBOND', '8 DEMOFUND']);
+		assert.deepEqual(accountRegister.account.balances, ['5 BOND-45', '15 LEAF']);
 		assert.equal(accountRegister.account.breakdown.length, 3);
-		assert.equal(accountRegister.valuation.opening, '120');
-		assert.equal(accountRegister.valuation.closing, '180');
+		assert.equal(accountRegister.valuation.opening, '1784');
+		assert.equal(accountRegister.valuation.closing, '1225');
 		assert.equal(accountRegister.rows[0].source, 'test.lentils');
 		assert.equal(accountRegister.valuation.rows[0].source, accountRegister.rows[0].source);
 		assert.equal(accountRegister.valuation.rows[0].line, accountRegister.rows[0].line);
 		assert.deepEqual(accountRegister.rows.map(row => row.description), [
-			'Example FIFO purchase', 'Example FIFO addition', 'Example investment transfer',
-			'Example investment transfer', 'Example average-cost sale', 'Example FIFO sale',
+			'Move two notes to custody', 'Move two notes to custody',
+			'Trim the Leaf holding', 'Sell four Orchard notes',
 		]);
 
-		const journalResponse = await fetch(`${base}/api/journal?from=2040-01-13&to=2040-01-14`);
+		const journalResponse = await fetch(`${base}/api/journal?from=2039-10-16&to=2039-10-17`);
 		const journal = await journalResponse.json();
 		assert.equal(journalResponse.status, 200);
 		assert.deepEqual(journal.records.map(record => record.description), [
-			'Example average-cost sale', 'Example FIFO sale',
+			'Trim the Leaf holding', 'Sell four Orchard notes',
 		]);
 		assert.equal(journal.records[0].source, 'test.lentils');
 		assert.equal(journal.records[0].entries.at(-1).inferred, true);
@@ -114,43 +114,56 @@ test('zampone exposes account snapshots, registers, and journal records', async 
 		const { valuation } = await valuationResponse.json();
 		assert.equal(valuationResponse.status, 200);
 		assert.equal(valuation.opening, '0');
-		assert.equal(valuation.incoming, '1000');
-		assert.equal(valuation.outgoing, '11');
-		assert.equal(valuation.market, '60');
-		assert.equal(valuation.closing, '1049');
+		assert.equal(valuation.incoming, '57363.665');
+		assert.equal(valuation.outgoing, '43632.96');
+		assert.equal(valuation.market, '109.325');
+		assert.equal(valuation.closing, '13840.03');
 		assert.deepEqual(valuation.missing, []);
 		assert.deepEqual(valuation.at_cost, []);
+	});
+});
+
+test('the sample invoice spans two years and clears on the second payment', async () => {
+	await with_server(async base => {
+		const { records } = await (await fetch(base + '/api/journal?tag=%5Einvoice-42')).json();
+		const invoice = await fetch(base + records[0].document);
+		assert.equal(invoice.status, 200);
+		assert.match(await invoice.text(), /1800\.00 EUR/);
+		const { rows } = await (await fetch(base + '/api/register/Assets:Receivables?tag=%5Einvoice-42')).json();
+		assert.deepEqual(rows.filter(row => row.match).map(row => [row.date.slice(0, 10), row.balance]), [
+			['2039-12-03', '1800'], ['2039-12-11', '1200'], ['2040-01-12', '0'],
+		]);
 	});
 });
 
 test('accounts default to the last statement date and respect an explicit date', async () => {
 	await with_server(async base => {
 		const latest = await (await fetch(base + '/api/accounts')).json();
-		assert.equal(latest.asOf, '2040-01-15');
-		const later = await (await fetch(base + '/api/accounts?to=2040-01-20')).json();
-		assert.equal(later.asOf, '2040-01-20');
+		assert.equal(latest.asOf, '2040-12-31');
+		const later = await (await fetch(base + '/api/accounts?to=2041-01-02')).json();
+		assert.equal(later.asOf, '2041-01-02');
 		assert.deepEqual(later.accounts, latest.accounts);
 	});
 });
 
 test('accounts compare each unit across both inclusive dates and roll up internal transfers', async () => {
 	await with_server(async base => {
-		const response = await fetch(base + '/api/accounts?mode=units&from=2040-01-07&to=2040-01-08');
+		const response = await fetch(base + '/api/accounts?mode=units&from=2039-04-05&to=2039-04-06');
 		const { accounts } = await response.json();
 		const changes = id => accounts.find(account => account.id === id).changes;
 		assert.deepEqual(changes('Assets'), [
-			{ opening: '0', change: '6', closing: '6 DEMOFUND', breakdown: ['6 DEMOFUND {10 EUR} (2040-01-08)'] },
-			{ opening: '990', change: '-80', closing: '910 EUR', breakdown: [] },
-			{ opening: '0', change: '25', closing: '25 USD', breakdown: [] },
+			{ opening: '13014.375', change: '-920', closing: '12094.375 EUR', breakdown: [] },
+			{ opening: '0', change: '12', closing: '12 LEAF', breakdown: ['12 LEAF {40 EUR} (2039-04-06)'] },
+			{ opening: '0', change: '500', closing: '500 USD', breakdown: [] },
 		]);
-		assert.deepEqual(changes('Assets:Bank'), [{ opening: '290', change: '0', closing: '290 EUR', breakdown: [] }]);
-		assert.deepEqual(changes('Income'), []);
+		assert.deepEqual(changes('Assets:Equipment'), [{ opening: '4800', change: '0', closing: '4800 EUR', breakdown: [] }]);
+		assert.deepEqual(changes('Liabilities:Card'), []);
 
-		const transfer = await (await fetch(base + '/api/accounts?mode=units&from=2040-01-12&to=2040-01-12')).json();
+		const transfer = await (await fetch(base + '/api/accounts?mode=units&from=2039-10-04&to=2039-10-04')).json();
 		const change = id => transfer.accounts.find(account => account.id === id).changes[0].change;
 		assert.equal(change('Assets:Investments'), '0');
-		assert.equal(change('Assets:Investments:FirstIn'), '-1');
-		assert.equal(change('Assets:Investments:Transferred'), '1');
+		assert.equal(change('Assets:Investments:Broker'), '-2');
+		assert.equal(change('Assets:Investments:Long-Term'), '2');
 	});
 });
 
@@ -188,13 +201,13 @@ test('comparisons keep exact decimals, new accounts and balances that drop to ze
 
 test('register inventory and account status reflect the end of the selected day', async () => {
 	await with_server(async base => {
-		const register = await (await fetch(`${base}/api/register/Assets%3ACash?to=2040-01-03`)).json();
+		const register = await (await fetch(`${base}/api/register/Assets%3ABank%3AChecking?to=2039-01-04`)).json();
 		assert.equal(register.valuation.closing, register.rows.at(-1).balance);
-		assert.deepEqual(register.account.balances, ['1000 EUR']);
+		assert.deepEqual(register.account.balances, ['4680 EUR']);
 		assert.ok(register.commodities.includes('USD'));
-		const equity = await (await fetch(`${base}/api/register/Equity%3AOpening?to=2040-01-02`)).json();
+		const equity = await (await fetch(`${base}/api/register/Equity%3AOpening?to=2039-01-01`)).json();
 		assert.equal(equity.account.open, true);
-		const early = await (await fetch(`${base}/api/register/Assets?to=2039-12-31`)).json();
+		const early = await (await fetch(`${base}/api/register/Assets?to=2038-12-31`)).json();
 		assert.equal(early.account, null);
 		assert.deepEqual(early.rows, []);
 	});
@@ -510,10 +523,12 @@ test('journal context survives a different register, the account tree and a relo
 
 test('journal context marks matching entries without filtering the register or its valuation', async () => {
 	await with_server(async base => {
-		const path = base + '/api/register/Assets:Cash?from=2040-01-08&to=2040-01-14';
+		const path = base + '/api/register/Assets:Bank:Checking?from=2039-04-01&to=2039-06-08';
 		const full = await (await fetch(path)).json();
-		const result = await (await fetch(path + '&tag=buy&tag=fund&account=Assets:Investments&text=average')).json();
-		assert.deepEqual(result.rows.map(row => row.match), [true, true, false, false, false, false]);
+		const result = await (await fetch(path + '&tag=buy&tag=fund&account=Assets:Investments&text=leaf')).json();
+		assert.deepEqual(result.rows.filter(row => row.match).map(row => row.description), [
+			'Leaf spring subscription', 'Leaf summer subscription',
+		]);
 		assert.deepEqual(result.rows.map(({ match, ...row }) => row), full.rows);
 		assert.deepEqual(result.valuation, full.valuation);
 		assert.ok(result.accounts.includes('Assets:Bank:Checking'));
@@ -522,15 +537,15 @@ test('journal context marks matching entries without filtering the register or i
 
 test('journal totals respect filters, account boundaries and native units', async () => {
 	await with_server(async base => {
-		const path = base + '/api/journal?mode=units&report=totals&tag=buy&tag=fund&text=Average';
+		const path = base + '/api/journal?mode=units&report=totals&tag=buy&tag=fund&text=Leaf';
 		const all = await (await fetch(path)).json();
 		assert.deepEqual(all.totals.find(account => account.id === 'Assets').totals, [
-			{ unit: 'DEMOFUND', values: ['10'] }, { unit: 'EUR', values: ['-120'] },
+			{ unit: 'LEAF', values: ['20'] }, { unit: 'EUR', values: ['-840'] },
 		]);
-		const result = await (await fetch(path + '&account=Assets:Investments&to=2040-01-08')).json();
-		assert.deepEqual(result.totals.map(account => account.id), ['Assets:Investments', 'Assets:Investments:Average']);
+		const result = await (await fetch(path + '&account=Assets:Investments&to=2039-04-06')).json();
+		assert.deepEqual(result.totals.map(account => account.id), ['Assets:Investments', 'Assets:Investments:Fund']);
 		assert.equal(result.totals[0].parent, null);
-		assert.deepEqual(result.totals[0].totals, [{ unit: 'DEMOFUND', values: ['6'] }]);
+		assert.deepEqual(result.totals[0].totals, [{ unit: 'LEAF', values: ['12'] }]);
 		assert.deepEqual((await (await fetch(path + '&tag=sell')).json()).totals, []);
 	});
 });
@@ -564,19 +579,23 @@ test('comparison separates inactive periods from zero net transfers and includes
 test('holdings aggregate remaining lots once across accounts and use only prices known at the cutoff', async () => {
 	await with_server(async base => {
 		const path = base + '/api/accounts?report=holdings';
-		const early = await (await fetch(path + '&to=2040-01-09')).json();
+		const early = await (await fetch(path + '&to=2039-06-08')).json();
 		assert.deepEqual(early.positions, [{
-			unit: 'DEMOFUND', quantity: '10', accounts: ['Assets:Investments:Average'],
-			cost: '120', value: null, gain: null,
+			unit: 'LEAF', quantity: '20', accounts: ['Assets:Investments:Fund'],
+			cost: '840', value: null, gain: null,
 		}]);
-		const result = await (await fetch(path + '&from=2040-01-14')).json();
+		const result = await (await fetch(path + '&from=2040-12-01')).json();
 		assert.equal(result.commodity, 'EUR');
-		assert.deepEqual(result.positions.find(position => position.unit === 'DEMOBOND'), {
-			unit: 'DEMOBOND', accounts: ['Assets:Investments:FirstIn', 'Assets:Investments:Transferred'],
-			quantity: '2', cost: '50', value: '60', gain: '10',
+		assert.deepEqual(result.positions.find(position => position.unit === 'BOND-45'), {
+			unit: 'BOND-45', accounts: ['Assets:Investments:Broker', 'Assets:Investments:Long-Term'],
+			quantity: '5', cost: '489', value: '485', gain: '-4',
+		});
+		assert.deepEqual(result.positions.find(position => position.unit === 'DUNE'), {
+			unit: 'DUNE', accounts: ['Assets:Investments:Broker'],
+			quantity: '7.5', cost: '120', value: '144', gain: '24',
 		});
 		const usd = await (await fetch(path + '&commodity=USD')).json();
-		assert.equal(usd.positions.find(position => position.unit === 'DEMOBOND').gain, '12.5');
+		assert.equal(usd.positions.find(position => position.unit === 'BOND-45').gain, '-5');
 	});
 });
 
@@ -613,27 +632,27 @@ test('global valuation follows the register and portfolio on both sides of a tra
 		const data = await get('accounts');
 		assert.equal(data.mode, 'market');
 		assert.equal(data.commodity, 'EUR');
-		assert.equal(data.accounts[0].closing.amount, '1049');
-		assert.equal((await get('accounts?mode=cost')).accounts[0].closing.amount, '1015');
-		assert.equal((await get('accounts?mode=market&commodity=USD')).accounts[0].closing.amount, '1311.25');
-		assert.deepEqual((await get('accounts?to=2040-01-09')).accounts[0].closing.at_cost, ['DEMOFUND']);
+		assert.equal(data.accounts[0].closing.amount, '13840.03');
+		assert.equal((await get('accounts?mode=cost')).accounts[0].closing.amount, '13670.03');
+		assert.equal((await get('accounts?mode=market&commodity=USD')).accounts[0].closing.amount, '17300.0375');
+		assert.deepEqual((await get('accounts?to=2039-06-08')).accounts[0].closing.at_cost, ['LEAF']);
 		for (const mode of ['market', 'cost']) {
 			for (const currency of ['EUR', 'USD']) {
-				const query = '?mode=' + mode + '&commodity=' + currency + '&from=2040-01-12&to=2040-01-14';
+				const query = '?mode=' + mode + '&commodity=' + currency + '&from=2039-10-04&to=2039-10-17';
 				const { accounts } = await get('accounts' + query);
 				const { accounts: comparison } = await get('accounts' + query + '&report=compare');
 				for (const account of accounts.filter(account => account.id.startsWith('Assets'))) {
 					const { valuation } = await get('register/' + account.id + query);
-					assert.equal(account.closing.amount, valuation.closing, account.id);
+					assert.equal(account.closing?.amount ?? '0', valuation.closing, account.id);
 					assert.equal(account.opening?.amount ?? '0', valuation.opening);
 					const change = comparison.find(row => row.id === account.id)?.totals[0].values.at(-1);
 					assert.equal(change ?? '0', account.change, account.id);
 				}
 			}
 		}
-		const native = await get('register/Assets?mode=units&unit=DEMOFUND&commodity=EUR');
-		assert.equal(native.valuation.closing, '8');
-		assert.equal(native.quote, 'DEMOFUND');
+		const native = await get('register/Assets?mode=units&unit=LEAF&commodity=EUR');
+		assert.equal(native.valuation.closing, '15');
+		assert.equal(native.quote, 'LEAF');
 		assert.equal(native.commodity, 'EUR');
 		assert.equal((await fetch(base + '/api/accounts?mode=bogus')).status, 400);
 	});
