@@ -2,46 +2,29 @@
 
 [Back to Lentils](../README.md) · [Ledger format and CLI](format.md) · [Zampone](zampone.md)
 
-`lentils-price` is an optional command that prints [price directives](format.md#market-prices)
-for your ledger. It needs Node.js 22 or newer and internet access.
-You can also enter prices by hand and use Lentils entirely offline.
+`lentils-price` prints [price directives](format.md#market-prices) to standard
+output. It needs Node.js 22+ and internet access. You can also enter prices
+by hand and keep Lentils offline.
 
-## Ask for a quote
+## One quote
 
-Run the command from the repository root. To request a quote without
-reading a ledger, use `COMMODITY=SOURCE/SYMBOL`.
+Use `COMMODITY=SOURCE/SYMBOL` from the repository root. This command
+prints the value of one US dollar in euros.
 
 ```sh
 node lentils-price.js USD=ecb/USD
 ```
 
-This prints the value of one US dollar in euros. To get the exchange rate
-in the other direction, use `EUR=ecb/EUR/USD`.
+Use `EUR=ecb/EUR/USD` for the reverse rate.
 
-## Sources and privacy
+## Quotes from a ledger
 
-**European Central Bank.** The command downloads the daily or historical
-[ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
-and selects currencies locally. For currency pairs it calculates the cross
-rate using decimal division with up to 20 decimal places.
-
-**Yahoo Finance.** Yahoo receives the symbols and time ranges you request.
-Lentils uses an unofficial endpoint that can change or limit requests.
-You are responsible for complying with
-[Yahoo's terms](https://legal.yahoo.com/ie/en/yahoo/terms/otos/index.html),
-including obtaining express permission before automating access.
-
-Neither provider receives your ledger, account balances or transaction history.
-The command requires no extra packages or API keys.
-
-## Read symbols from a ledger
-
-Add sources to the [commodity declarations](format.md#commodities) in your
-ledger or its included files. For example, save this as `ledger.lentils`.
+Save these [declarations](format.md#commodities) in `ledger.lentils`.
 
 ```text
 2026-01-01 commodity VWCE
     yahoo: "VWCE.DE"
+    currency: "EUR"
 2026-01-01 commodity USD
     ecb: "USD"
 ```
@@ -50,38 +33,41 @@ ledger or its included files. For example, save this as `ledger.lentils`.
 node lentils-price.js ledger.lentils
 ```
 
-This requests the same quotes as `node lentils-price.js VWCE=yahoo/VWCE.DE USD=ecb/USD`.
-Use provider symbols in the properties. Lentils builds the URLs, validates
-the declarations and fetches each supported source. It ignores other
-properties and commodities without a source. If there is nothing to fetch,
-it prints nothing. Transactions can still be out of balance when you fetch prices.
+Lentils follows `include` and fetches every declared source, even for
+instruments you no longer hold. Transactions needn't balance.
 
-## Dates and precision
+Set `currency` to reject quotes in a different currency. Use
+`GBP` for `GBp` or `GBX`, `ZAR` for `ZAc` and `ILS` for `ILA`. A mismatch
+or any other failure sends an error to stderr and prints no prices.
 
-By default, you get the latest quote. With `--date`, Lentils looks for the
-last observation on or before that date, going back at most seven days.
-The output uses the actual observation date.
+## Dates and rounding
 
-For Yahoo Finance, `--date` selects a daily close in the exchange's time zone.
-Prices retain the provider's precision, including extra digits in historical
-closes. Lentils converts minor units to major units, including `GBp` and
-`GBX` to `GBP`, `ZAc` to `ZAR` and `ILA` to `ILS`.
+If Yahoo's last daily close is newer than its current quote, Lentils uses
+the close and warns on stderr. On the same day the current quote wins.
+Lentils uses the exchange's time zone and rejects quotes over seven days old.
 
-## Save prices
-
-The command writes to standard output and leaves ledger files alone.
-To append a set of quotes to a separate file, redirect the output.
+Use `--date` for the last Yahoo close or ECB rate on or before a given day,
+up to seven days back. The output keeps the actual observation date.
 
 ```sh
-node lentils-price.js --date 2026-10-16 ledger.lentils >> prices.lentils
+node lentils-price.js --date 2026-10-16 --precision 4 ledger.lentils >> prices.lentils
 ```
 
-Once the file exists, add `include "prices.lentils"` to `ledger.lentils`.
-Lentils resolves the path relative to the file containing the include.
+This appends prices rounded to at most four decimal places. For example,
+`28.864999771118164` becomes `28.865`. Ties round up. A price that rounds
+to zero fails the batch. Omit `--precision` to keep Yahoo's original digits
+and up to 20 decimal places for ECB rates.
 
-If any request fails, the command writes an error to standard error, exits
-with a nonzero status and prints no price directives.
+Add `include "prices.lentils"` to `ledger.lentils` once the file exists.
 
-## Credits
+## Sources and privacy
+
+Lentils downloads [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+and calculates cross rates locally. Yahoo Finance receives the requested
+symbols and time ranges. Neither service receives your ledger or balances.
+
+Yahoo's endpoint is unofficial and may change or limit requests. You are
+responsible for complying with [Yahoo's terms](https://legal.yahoo.com/ie/en/yahoo/terms/otos/index.html),
+including obtaining express permission before automating access.
 
 [bean-price](https://github.com/beancount/beanprice) inspired `lentils-price`.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,10 @@ import { run } from '../lentils-price.js';
 import { parse, evaluate } from '../lentils.js';
 
 const time = date => Date.parse(date) / 1000;
+
+test.beforeEach(t => {
+	t.mock.method(Date, 'now', () => Date.parse('2026-10-16T18:00:00Z'));
+});
 
 function yahoo(meta = {}, history = {}) {
 	return JSON.stringify({ chart: { error: null, result: [{
@@ -57,6 +61,29 @@ async function with_ledger(files, run) {
 		rmSync(directory, { recursive: true, force: true });
 	}
 }
+
+test('the price guide examples produce valid ledger directives', async () => {
+	const guide = readFileSync(new URL('../docs/prices.md', import.meta.url), 'utf8');
+	const [, ledger] = guide.match(/```text\n([\s\S]*?)```/);
+	const body = url => url.includes('ecb.europa.eu') ? ecb() : yahoo({}, {
+		timestamp: [time('2026-10-16')], indicators: { quote: [{ close: [28.864999771118164] }] },
+	});
+	await with_ledger({ 'main.lentils': ledger }, async file => {
+		const prices = [];
+		for (const [, line] of guide.matchAll(/^node lentils-price\.js ([^>\n]+)/gm)) {
+			const args = line.trim().split(/\s+/).map(arg => arg === 'ledger.lentils' ? file : arg);
+			const result = await command(args, body);
+			assert.equal(result.code, 0, result.errors.join('\n'));
+			prices.push(...result.output);
+		}
+		assert.deepEqual(prices, [
+			'2026-10-19 price USD 0.66666666666666666667 EUR',
+			'2026-10-16 price VWCE 123.45 EUR\n2026-10-19 price USD 0.66666666666666666667 EUR',
+			'2026-10-16 price VWCE 28.865 EUR\n2026-10-16 price USD 0.8 EUR',
+		]);
+		evaluate(parse(prices.join('\n')));
+	});
+});
 
 test('price reads provider metadata from included commodities without evaluating transactions', async () => {
 	await with_ledger({
@@ -128,6 +155,8 @@ test('ledgers with no supported price sources make no requests and print nothing
 
 test('ledger declarations and provider values are validated before any network requests', async () => {
 	for (const [text, message] of [
+		['2000-01-02 commodity BAD\n  yahoo: "BAD"\n  currency: ""', /BAD: Invalid expected quote currency/],
+		['2000-01-02 commodity BAD\n  currency: "BAD"\n  ecb: "USD"', /BAD: Invalid expected quote currency/],
 		['2000-01-02 commodity BAD\n  yahoo: ""', /commodities\.lentils:4 BAD: Invalid quote specification/],
 		['2000-01-02 commodity BAD\n  yahoo: "https://example.invalid/quote"', /commodities\.lentils:4 BAD: Invalid Yahoo symbol/],
 		['2000-01-02 commodity BAD\n  ecb: "USD/EUR/GBP"', /commodities\.lentils:4 BAD: Invalid ECB pair/],
@@ -150,6 +179,40 @@ test('ledger declarations and provider values are validated before any network r
 			assert.match(result.errors[0], message);
 		});
 	}
+});
+
+test('a currency mismatch identifies the source and rejects the whole batch', async () => {
+	await with_ledger({
+		'main.lentils': 'include "funds.lentils"',
+		'funds.lentils': `2000-01-01 commodity USD
+    ecb: "USD"
+2000-01-01 commodity FUND
+    yahoo: "FUND.L"
+    currency: "EUR"
+`,
+	}, async file => {
+		const result = await command([file], url => url.includes('ecb.europa.eu') ? ecb() : yahoo({ currency: 'USD' }));
+		assert.equal(result.code, 1);
+		assert.deepEqual(result.output, []);
+		assert.deepEqual(result.errors, ['funds.lentils:3 FUND=yahoo/FUND.L: Expected EUR, got USD']);
+	});
+});
+
+test('expected currency and rounding use the final unit for both providers', async () => {
+	await with_ledger({
+		'main.lentils': `2000-01-01 commodity FUND
+    currency: "GBP"
+    yahoo: "FUND.L"
+2000-01-01 commodity USD
+    ecb: "USD"
+    currency: "EUR"`,
+	}, async file => {
+		const result = await command([file, '--precision', '3'],
+			url => url.includes('ecb.europa.eu') ? ecb() : yahoo({ currency: 'GBp' }));
+		assert.equal(result.code, 0);
+		assert.deepEqual(result.errors, []);
+		assert.deepEqual(result.output, ['2026-10-16 price FUND 1.235 GBP\n2026-10-19 price USD 0.667 EUR']);
+	});
 });
 
 test('ledger quote failures identify their declaration and print no partial batch', async () => {
@@ -208,6 +271,9 @@ test('price help is offline; malformed arguments fail before requesting anything
 		['--unknown'], ['--version', 'USD=ecb/USD'], ['--date'], ['--date', '2026-02-30', 'ABC=yahoo/ABC'],
 		['--date', '2026-1-1', 'ABC=yahoo/ABC'],
 		['--date', '2026-10-16', '--date', '2026-10-15', 'ABC=yahoo/ABC'],
+		['ABC=yahoo/ABC', '--precision'], ['--precision', '-1', 'ABC=yahoo/ABC'],
+		['--precision', '2.5', 'ABC=yahoo/ABC'], ['--precision', '1e2', 'ABC=yahoo/ABC'],
+		['--precision', '1000001', 'ABC=yahoo/ABC'], ['--precision', '0', '--precision', '4', 'ABC=yahoo/ABC'],
 		['ABC=yahoo/ABC', 'invalid'],
 	]) {
 		const result = await command(args);
@@ -226,10 +292,72 @@ test('Yahoo latest uses the trading currency and actual market date, with an exp
 	const url = new URL(result.calls[0]);
 	assert.equal(url.hostname, 'query1.finance.yahoo.com');
 	assert.equal(url.pathname, '/v8/finance/chart/FUND.DE');
-	assert.equal(url.searchParams.get('range'), '1d');
+	assert.equal(url.searchParams.get('range'), '5d');
 	assert.equal(url.searchParams.get('interval'), '1d');
 	const ledger = evaluate(parse(result.output[0]));
 	assert.equal(ledger.statements[0].amount.toString(), '123.45');
+});
+
+test('Yahoo replaces stale metadata with the newest available close and warns on stderr', async () => {
+	const body = yahoo({ regularMarketTime: time('2025-10-10'), regularMarketPrice: 25.515 }, {
+		timestamp: ['2026-10-15', '2026-10-16', '2026-10-14', '2026-10-17'].map(time),
+		indicators: { quote: [{ close: [28.864999771118164, null, 27, 99] }] },
+	});
+	for (const [options, expected] of [[[], '28.864999771118164'], [['--precision', '4'], '28.865']]) {
+		const result = await command([...options, 'FUND=yahoo/FUND.MI'], body);
+		assert.equal(result.code, 0);
+		assert.equal(result.calls.length, 1);
+		assert.deepEqual(result.errors, [
+			'Warning: FUND=yahoo/FUND.MI: Stale Yahoo quote from 2025-10-10, using close from 2026-10-15',
+		]);
+		assert.deepEqual(result.output, [`2026-10-15 price FUND ${expected} EUR`]);
+	}
+});
+
+test('Yahoo prefers live metadata on the same exchange day and ignores it for --date', async () => {
+	const body = yahoo({}, {
+		timestamp: [time('2026-10-16T07:00:00Z')], indicators: { quote: [{ close: [12.5] }] },
+	});
+	const latest = await command(['FUND=yahoo/FUND'], body);
+	assert.deepEqual(latest.errors, []);
+	assert.deepEqual(latest.output, ['2026-10-16 price FUND 123.45 EUR']);
+	const past = await command(['--precision', '0', 'FUND=yahoo/FUND', '--date', '2026-10-16'], body);
+	assert.deepEqual(past.errors, []);
+	assert.deepEqual(past.output, ['2026-10-16 price FUND 13 EUR']);
+});
+
+test('Yahoo latest enforces the seven day window in the exchange timezone', async () => {
+	const meta = { regularMarketTime: time('2026-10-09T03:00:00Z') };
+	const ok = await command(['FUND=yahoo/FUND'], yahoo(meta));
+	assert.equal(ok.code, 0);
+	assert.deepEqual(ok.output, ['2026-10-09 price FUND 123.45 EUR']);
+	// It is already October 17 in Auckland.
+	const old = await command(['FUND=yahoo/FUND'], yahoo({ ...meta, exchangeTimezoneName: 'Pacific/Auckland' }));
+	assert.equal(old.code, 1);
+	assert.match(old.errors[0], /within 7 days before 2026-10-17/);
+	assert.deepEqual(old.output, []);
+});
+
+test('Yahoo latest refuses stale closes and future metadata', async () => {
+	for (const body of [
+		yahoo({ regularMarketTime: time('2025-10-10') }, {
+			timestamp: [time('2026-10-08')], indicators: { quote: [{ close: [34] }] },
+		}),
+		yahoo({ regularMarketTime: time('2026-10-17') }),
+	]) {
+		const result = await command(['FUND=yahoo/FUND'], body);
+		assert.equal(result.code, 1);
+		assert.deepEqual(result.output, []);
+		assert.equal(result.errors.length, 1);
+	}
+});
+
+test('rounding to zero fails without emitting a partial batch', async () => {
+	const result = await command(['USD=ecb/USD', '--precision', '4', 'FUND=yahoo/FUND'],
+		url => url.includes('ecb.europa.eu') ? ecb() : yahoo({ regularMarketPrice: 0.00001 }));
+	assert.equal(result.code, 1);
+	assert.deepEqual(result.output, []);
+	assert.match(result.errors[0], /positive after rounding/);
 });
 
 test('hyphenated price aliases produce valid ledger directives', async () => {
@@ -355,6 +483,14 @@ test('ECB historical cross rates use one observation date and preserve decimal a
 	assert.equal(result.code, 0);
 	assert.deepEqual(result.output, ['2026-10-16 price USD 0.8 EUR\n2026-10-16 price GBP 1.66666666666666666667 USD']);
 	assert.deepEqual(result.calls, ['https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml']);
+});
+
+test('ECB rounds once at the requested precision without affecting later requests', async () => {
+	const body = '<Cube time="2026-10-16"><Cube currency="USD" rate="1.234449999999999999999"/></Cube>';
+	const rounded = await command(['--precision', '4', 'EUR=ecb/EUR/USD'], body);
+	assert.deepEqual(rounded.output, ['2026-10-16 price EUR 1.2344 USD']);
+	const normal = await command(['EUR=ecb/EUR/USD'], body);
+	assert.deepEqual(normal.output, ['2026-10-16 price EUR 1.23445 USD']);
 });
 
 test('ECB rates that round to zero fail instead of emitting an invalid price directive', async () => {

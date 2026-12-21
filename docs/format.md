@@ -126,7 +126,7 @@ a letter or `_`, followed by letters, digits, `_`, `-` or `.`. Double-quoted
 values accept JSON escapes such as `\"` and `\\`.
 
 The accounting engine treats properties as metadata. The optional
-[price fetcher](prices.md) reads `yahoo` and `ecb` to look up quotes.
+[price fetcher](prices.md) reads `yahoo`, `ecb` and `currency`.
 
 ## Costs and prices
 
