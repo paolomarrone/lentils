@@ -18,7 +18,8 @@
   "license": "MIT",
   "author": "Paolo Marrone",
   "type": "module",
-  "main": "lentils-cli.js",
+  "main": "./lentils.js",
+  "exports": "./lentils.js",
   "bin": {
     "lentils": "./lentils-cli.js",
     "lentils-price": "./lentils-price.js"

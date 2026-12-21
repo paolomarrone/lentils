@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { parse, evaluate } from '../lentils.js';
+import { parse, evaluate } from 'lentils';
 
 function parseLedger(input) {
 	return parse(input.trim());

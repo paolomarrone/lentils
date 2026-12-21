@@ -6,8 +6,6 @@ or explore them in Zampone, the read-only web interface.
 
 > Your ledger stays on your machine. No accounts, no telemetry, no cloud services. Works offline.
 
-Only the optional [price fetcher](docs/prices.md) contacts external services.
-
 ![Zampone showing two years of cash flow with January rent and the printing press purchase highlighted](docs/zampone.png)
 
 Click a bar in **Gush** to highlight the transactions behind it.
@@ -75,26 +73,44 @@ The file format may change.
 ## Why Lentils?
 
 I started Lentils because I couldn't get [Beancount](https://beancount.github.io/)
-to run on Termux. Lentils is also an exercise in minimalism. The same
-accounting code runs under Node.js and QuickJS. With QuickJS you can even
-keep your books on Plan 9.
+to run on Termux. I also wanted a small accounting engine I could embed in
+other programs. With QuickJS I can even run it on Plan 9.
+
+It was an exercise in minimalism and an excuse to have some fun writing
+a parser around [one rather cryptic regular expression](lentils.js).
 
 Beancount inspired the format. Lentils has its own syntax and can't read
 Beancount files directly. There are no importers, plugins or query language.
+
+## Embedding
+
+If you cloned Lentils next to your Node.js project, run `npm install ../lentils`
+from that project. Here, `text` contains the [example ledger](#example).
+
+```js
+import { parse, evaluate } from 'lentils';
+
+const { accounts } = evaluate(parse(text));
+const bank = accounts.find(account => account.id === 'Bank');
+console.log(bank.commodities.EUR.toString()); // 5880
+```
+
+For QuickJS or the browser, copy `lentils.js`, `lentils-prices.js` and
+`big.mjs` together and import from `'./lentils.js'`. The engine works in
+memory. Your program handles file access and any `include` directives.
 
 ## Documentation
 
 - [Ledger format and CLI](docs/format.md) covers transactions, balances, lots, QuickJS and Plan 9.
 - [Zampone](docs/zampone.md) walks through the print shop's books, reports and charts.
-- [Prices](docs/prices.md) explains how to fetch quotes from Yahoo Finance and the ECB.
+- Only the optional [price fetcher](docs/prices.md) contacts external services.
 
 Run the test suite with `npm test`.
 
 ## Credits and license
 
 Thanks to Martin Blais and the [Beancount](https://github.com/beancount/beancount)
-contributors for the inspiration. [bean-price](https://github.com/beancount/beanprice)
-inspired `lentils-price` and [Fava](https://github.com/beancount/fava) inspired Zampone.
+contributors for the inspiration. [Fava](https://github.com/beancount/fava) inspired Zampone.
 
 Lentils bundles [big.js](https://github.com/MikeMcl/big.js) by Michael Mclaughlin,
 [D3](https://d3js.org/) by Mike Bostock and contributors, and the

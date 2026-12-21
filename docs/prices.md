@@ -81,3 +81,7 @@ Lentils resolves the path relative to the file containing the include.
 
 If any request fails, the command writes an error to standard error, exits
 with a nonzero status and prints no price directives.
+
+## Credits
+
+[bean-price](https://github.com/beancount/beanprice) inspired `lentils-price`.
