@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import pkg from '../package.json' with { type: 'json' };
 import { evaluate, includesAccount, parseDay, register, valuationRegister } from '../lentils.js';
 import { inventory_lines, format_entry } from '../lentils-format.js';
-import { load } from '../lentils-load.js';
+import { load } from '../lentils-io.js';
 import { account_totals, compare_values, difference, journal_totals, portfolio, valuations } from './reports.js';
 import { comparison_periods } from './web/period.js';
 import { journal_tags } from './web/router.js';

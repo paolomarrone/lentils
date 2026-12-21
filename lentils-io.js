@@ -1,11 +1,13 @@
-import { read_text, basename, dirname, relative, resolve } from './lentils-runtime.js';
-
 import { parseLines } from './lentils.js';
+
+const runtime = await import(typeof scriptArgs === 'undefined'
+	? './lentils-node.js' : './lentils-quickjs.js');
+const { basename, dirname, relative, resolve } = runtime;
 
 const include = /^\s*include\s+"([^"]+)"\s*(?:;.*)?$/;
 
 function load(file, io = {}) {
-	const read = io.readFileSync ?? read_text;
+	const read = io.readFileSync ?? runtime.read_text;
 	const root = resolve(file);
 	const base = dirname(root);
 	const active = new Set();
@@ -39,4 +41,4 @@ function load(file, io = {}) {
 	return parseLines(lines);
 }
 
-export { load };
+export { load, runtime };

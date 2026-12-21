@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 
-import * as runtime from './lentils-runtime.js';
 import pkg from './package.json' with { type: 'json' };
 import { evaluate, parseDay, register } from './lentils.js';
 import { inventory_lines, format_entry } from './lentils-format.js';
-import { load } from './lentils-load.js';
+import { load, runtime } from './lentils-io.js';
 
 const usage = `
 	Usage:
@@ -33,7 +32,6 @@ function run(args, io = {}) {
 	const log = io.log ?? runtime.log;
 	const error = io.error ?? runtime.error;
 	const existsSync = io.existsSync ?? runtime.exists;
-	const readFileSync = io.readFileSync ?? runtime.read_text;
 	const [command, filePath, accountId] = args;
 	let cli_options;
 
@@ -65,7 +63,7 @@ function run(args, io = {}) {
 		const to = cli_options['--to'] && parseDay(cli_options['--to'], true);
 		if (from && to && from >= to) throw new Error('--from must not be after --to');
 
-		const parsed = load(filePath, { readFileSync });
+		const parsed = load(filePath, io);
 		if (command === 'parse') {
 			print_statements(parsed.options, parsed.statements, log);
 			return 0;

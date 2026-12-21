@@ -2,9 +2,8 @@ import * as std from 'std';
 import * as os from 'os';
 import pkg from '../package.json' with { type: 'json' };
 import { run } from '../lentils-cli.js';
-import { load } from '../lentils-load.js';
+import { load, runtime } from '../lentils-io.js';
 import { evaluate, valuationRegister } from '../lentils.js';
-import { resolve } from '../lentils-quickjs.js';
 
 let checks = 0;
 function check(value, message) {
@@ -31,6 +30,7 @@ function command(args) {
 	return { status, output: output.join('\n'), errors: errors.join('\n') };
 }
 
+const { resolve } = runtime;
 const directory = resolve(std.getenv('TMPDIR') || '/tmp', `lentils-qjs-${os.getpid()}`);
 check(os.mkdir(directory, 0o700) === 0, 'create test directory');
 const files = [];

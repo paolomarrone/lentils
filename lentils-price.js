@@ -2,8 +2,7 @@
 
 import Big from './big.mjs';
 import pkg from './package.json' with { type: 'json' };
-import { is_main } from './lentils-node.js';
-import { load } from './lentils-load.js';
+import { load, runtime } from './lentils-io.js';
 import { commodityDeclarations, commodityPattern, parseDay } from './lentils.js';
 
 const usage = `Usage: lentils-price [--date YYYY-MM-DD] [--precision N] FILE
@@ -255,6 +254,6 @@ async function run(args, io = {}) {
 	}
 }
 
-if (is_main(import.meta)) process.exitCode = await run(process.argv.slice(2));
+if (runtime.is_main(import.meta)) runtime.exit(await run(runtime.args));
 
 export { run };

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-import { load } from '../lentils-load.js';
+import { load } from '../lentils-io.js';
 import { evaluate } from '../lentils.js';
 
 function fixture(files, run) {

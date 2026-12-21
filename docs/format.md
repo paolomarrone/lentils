@@ -219,10 +219,7 @@ check the installed version. Zampone prints it at startup beside the URL.
 
 ## QuickJS and Plan 9
 
-For the CLI, replace `node` with `qjs`. Run the QuickJS checks with
-`qjs tests/quickjs-check.mjs`. Zampone and `lentils-price` require Node.js.
-
-On Plan 9 with QuickJS, `mk -f plan9.mk install` installs the modules,
-documentation and sample under `$home/lib/lentils` and the `lentils`
-wrapper in `$home/bin/rc`. Try `lentils balance $home/lib/lentils/example.lentils`.
-The CLI also runs on generated9/amd64.
+The CLI also runs on QuickJS, including on Plan 9. From the repository root,
+run `qjs lentils-cli.js balance tests/test.lentils` to try the sample ledger
+or `qjs tests/quickjs-check.mjs` to run the checks.
+Zampone and `lentils-price` require Node.js.
