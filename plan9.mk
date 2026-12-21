@@ -1,7 +1,6 @@
 LIB=$home/lib/lentils
 BIN=$home/bin/rc
-FILES=big.mjs lentils.js lentils-cli.js lentils-load.js \
-	lentils-format.js lentils-register.js lentils-prices.js lentils-value.js \
+FILES=big.mjs lentils.js lentils-cli.js lentils-load.js lentils-format.js \
 	lentils-runtime.js lentils-node.js lentils-quickjs.js README.md logo.svg \
 	package.json LICENSE THIRD_PARTY_LICENSES
 

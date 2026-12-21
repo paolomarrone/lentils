@@ -6,11 +6,9 @@ import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node
 import { fileURLToPath } from 'node:url';
 
 import pkg from '../package.json' with { type: 'json' };
-import { evaluate, includesAccount, parseDay } from '../lentils.js';
+import { evaluate, includesAccount, parseDay, register, valuationRegister } from '../lentils.js';
 import { inventory_lines, format_entry } from '../lentils-format.js';
 import { load } from '../lentils-load.js';
-import { register } from '../lentils-register.js';
-import { valuation_register } from '../lentils-value.js';
 import { account_totals, compare_values, difference, journal_totals, portfolio, valuations } from './reports.js';
 import { comparison_periods } from './web/period.js';
 import { journal_tags } from './web/router.js';
@@ -22,7 +20,6 @@ const assets = new Map([
 	['/router.js', ['router.js', 'text/javascript']],
 	['/period.js', ['period.js', 'text/javascript']],
 	['/components.js', ['components.js', 'text/javascript']],
-	['/table.js', ['table.js', 'text/javascript']],
 	['/big.mjs', ['../../big.mjs', 'text/javascript']],
 	['/accounts.js', ['accounts.js', 'text/javascript']],
 	['/journal.js', ['journal.js', 'text/javascript']],
@@ -49,11 +46,9 @@ function query_day(value, next = false) {
 	}
 }
 
-function date_range(url) {
-	const from = url.searchParams.get('from') ?? '';
-	const to = url.searchParams.get('to') ?? '';
-	const fromDate = query_day(from);
-	const toDate = query_day(to, true);
+function date_range(query) {
+	const fromDate = query_day(query.get('from'));
+	const toDate = query_day(query.get('to'), true);
 	if (fromDate && toDate && fromDate >= toDate) {
 		throw new HttpError(400, 'The start date must not be later than the end date.');
 	}
@@ -100,7 +95,7 @@ function serialize_account(account, opening) {
 		parent: account.parent?.id ?? null,
 		open: account.open,
 	};
-	if (opening) return { ...identity, changes: account_changes(account, opening.get(account.id)) };
+	if (opening) return { ...identity, changes: account_changes(account, opening[account.id]?.rolled.commodities) };
 	return {
 		...identity,
 		balances: inventory_lines({ commodities, lots: Object.create(null) }),
@@ -164,7 +159,7 @@ function journal_filter(query) {
 }
 
 function account_names(ledger) {
-	return ledger.accounts.map(account => account.id).sort((a, b) => a.localeCompare(b, 'en'));
+	return Object.keys(ledger.accountsById).sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 function ledger_commodities(ledger) {
@@ -198,7 +193,7 @@ function valuation_settings(ledger, query) {
 }
 
 function valuation(ledger, account, commodity, range, mode) {
-	const report = valuation_register(ledger, account, commodity, range.fromDate, range.toDate, mode);
+	const report = valuationRegister(ledger, account, commodity, range.fromDate, range.toDate, mode);
 	return {
 		opening: report.opening.toFixed(),
 		incoming: report.incoming.toFixed(),
@@ -211,91 +206,96 @@ function valuation(ledger, account, commodity, range, mode) {
 		opening_at_cost: report.opening_at_cost,
 		at_cost: report.at_cost,
 		unavailable: report.unavailable,
-		rows: report.rows.map(row => ({
-			source: row.source,
-			line: row.line,
-			date: row.date,
-			flow: row.flow.toFixed(),
-			after: row.after.toFixed(),
+		rows: report.rows.map(({ statement, flow, after }) => ({
+			source: statement.source,
+			line: statement.line,
+			date: statement.date,
+			flow: flow.toFixed(),
+			after: after.toFixed(),
 		})),
 	};
 }
 
-function api_response(file, url) {
-	const query = url.searchParams;
+function accounts_response({ parsed, ledger, snapshot, latest }, query, range, settings) {
 	const report = query.get('report');
-	const range = date_range(url);
-	const { parsed, ledger, snapshot, latest } = load_ledger(file, url.pathname === '/api/journal' ? undefined : range.toDate);
-	const settings = valuation_settings(ledger, query);
-	const { commodity, commodities, mode } = settings;
-	const base = { file: basename(file), asOf: latest, ...settings };
-	if (url.pathname === '/api/accounts') {
-		base.asOf = query.get('to') || latest;
-		if (report === 'compare') {
-			const periods = comparison_periods({ from: query.get('from'), to: query.get('to') }, latest);
-			const accounts = mode === 'units' ? account_totals(snapshot.accounts, records_in_range(snapshot), periods)
-				: compare_values(snapshot, periods, settings);
-			return { ...base, periods, accounts };
-		}
-		if (report === 'holdings') {
-			return { ...base, accounts: account_names(ledger), positions: portfolio(snapshot, commodity) };
-		}
-		if (mode !== 'units') {
-			const cutoffs = range.fromDate ? [range.fromDate, range.toDate] : [range.toDate];
-			const values = valuations(snapshot, cutoffs, settings);
-			const accounts = snapshot.accounts.map(account => {
-				const start = range.fromDate && values[0].get(account.id);
-				const end = values.at(-1).get(account.id);
-				return {
-					...serialize_account(account), opening: start, closing: end,
-					change: range.fromDate && difference(start, end),
-				};
-			});
-			return { ...base, accounts };
-		}
-		const opening = range.fromDate && new Map(evaluate(parsed, { before: range.fromDate }).accounts.map(
-			account => [account.id, account.rolled.commodities]
-		));
-		return { ...base, accounts: snapshot.accounts.map(account => serialize_account(account, opening)) };
+	if (report === 'compare') {
+		const periods = comparison_periods({ from: query.get('from'), to: query.get('to') }, latest);
+		const accounts = settings.mode === 'units' ? account_totals(snapshot, records_in_range(snapshot), periods)
+			: compare_values(snapshot, periods, settings);
+		return { periods, accounts };
 	}
-	if (url.pathname === '/api/journal') {
-		const matches = journal_filter(query);
-		const records = records_in_range(ledger, range.fromDate, range.toDate, report !== 'totals')
-			.filter(record => !matches || matches(record));
-		base.accounts = account_names(ledger);
-		base.tags = [...new Set(ledger.statements.flatMap(journal_labels))]
-			.sort((a, b) => a.localeCompare(b, 'en'));
-		if (report === 'totals') return { ...base, totals: journal_totals(ledger, records, query.get('account'), settings) };
-		return { ...base, records: records.map(serialize_record) };
+	if (report === 'holdings') {
+		return { accounts: account_names(ledger), positions: portfolio(snapshot, settings.commodity) };
 	}
-	if (url.pathname.startsWith('/api/register/')) {
-		const accountId = decodeURIComponent(url.pathname.slice('/api/register/'.length));
-		const account = snapshot.accounts.find(current => current.id === accountId);
-		if (!account && !ledger.accounts.some(current => current.id === accountId)) {
-			throw new HttpError(404, `Unknown account: ${accountId}`);
-		}
-		const units = account ? Object.keys(account.rolled.commodities) : [];
-		const unit = [query.get('unit'), commodity].find(item => units.includes(item)) || units[0];
-		const quote = mode === 'units' ? unit : commodity;
-		const matches = journal_filter(query);
-		const selected = matches && new Set(records_in_range(ledger, range.fromDate, range.toDate)
-			.filter(matches).flatMap(record => record.entries));
+	if (settings.mode === 'units') {
+		const opening = range.fromDate && evaluate(parsed, { before: range.fromDate }).accountsById;
+		return { accounts: snapshot.accounts.map(account => serialize_account(account, opening)) };
+	}
+
+	const cutoffs = range.fromDate ? [range.fromDate, range.toDate] : [range.toDate];
+	const values = valuations(snapshot, cutoffs, settings);
+	const accounts = snapshot.accounts.map(account => {
+		const start = range.fromDate && values[0].get(account.id);
+		const end = values.at(-1).get(account.id);
 		return {
-			...base, units, quote, account: account ? serialize_account(account) : null,
-			accounts: account_names(ledger),
-			valuation: commodities.includes(quote) ? valuation(ledger, accountId, quote, range, mode) : null,
-			rows: register(ledger, accountId, range.fromDate, range.toDate).map(row => ({
-				source: row.source,
-				line: row.line,
-				date: row.date.toISOString(),
-				description: row.info.slice(1, -1),
-				flag: row.flag,
-				links: row.links,
-				entry: serialize_entry(row.entry),
-				match: selected?.has(row.entry),
-				balance: row.balance.toFixed(),
-			})),
+			...serialize_account(account), opening: start, closing: end,
+			change: range.fromDate && difference(start, end),
 		};
+	});
+	return { accounts };
+}
+
+function journal_response(ledger, query, range, settings) {
+	const totals = query.get('report') === 'totals';
+	const matches = journal_filter(query);
+	const records = records_in_range(ledger, range.fromDate, range.toDate, !totals)
+		.filter(record => !matches || matches(record));
+	const accounts = account_names(ledger);
+	const tags = [...new Set(ledger.statements.flatMap(journal_labels))].sort((a, b) => a.localeCompare(b, 'en'));
+	if (totals) return { accounts, tags, totals: journal_totals(ledger, records, query.get('account'), settings) };
+	return { accounts, tags, records: records.map(serialize_record) };
+}
+
+function register_response({ ledger, snapshot }, accountId, query, range, { commodity, commodities, mode }) {
+	if (!ledger.accountsById[accountId]) throw new HttpError(404, `Unknown account: ${accountId}`);
+	const account = snapshot.accountsById[accountId];
+	const units = account ? Object.keys(account.rolled.commodities) : [];
+	const unit = [query.get('unit'), commodity].find(item => units.includes(item)) || units[0];
+	const quote = mode === 'units' ? unit : commodity;
+	const matches = journal_filter(query);
+	return {
+		units, quote, account: account ? serialize_account(account) : null,
+		accounts: account_names(ledger),
+		valuation: commodities.includes(quote) ? valuation(ledger, accountId, quote, range, mode) : null,
+		rows: register(ledger, accountId, range.fromDate, range.toDate).map(({ record, entry, balance }) => ({
+			source: record.source,
+			line: record.line,
+			date: record.date.toISOString(),
+			description: description(record),
+			flag: record.flag,
+			links: record.links,
+			entry: serialize_entry(entry),
+			match: matches?.(record),
+			balance: balance.toFixed(),
+		})),
+	};
+}
+
+function api_response(file, { pathname, searchParams: query }) {
+	const range = date_range(query);
+	const data = load_ledger(file, pathname === '/api/journal' ? undefined : range.toDate);
+	const settings = valuation_settings(data.ledger, query);
+	const base = { file: basename(file), asOf: data.latest, ...settings };
+	if (pathname === '/api/accounts') {
+		base.asOf = query.get('to') || data.latest;
+		return { ...base, ...accounts_response(data, query, range, settings) };
+	}
+	if (pathname === '/api/journal') {
+		return { ...base, ...journal_response(data.ledger, query, range, settings) };
+	}
+	if (pathname.startsWith('/api/register/')) {
+		const accountId = decodeURIComponent(pathname.slice('/api/register/'.length));
+		return { ...base, ...register_response(data, accountId, query, range, settings) };
 	}
 	throw new HttpError(404, 'Resource not found.');
 }

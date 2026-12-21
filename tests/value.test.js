@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { evaluate, parse } from '../lentils.js';
-import { valuation_register } from '../lentils-value.js';
+import { evaluate, parse, register, valuationRegister } from 'lentils';
 
 const source = `
 2000-01-01 open Holdings
@@ -51,19 +50,37 @@ test('commodity properties do not act as prices or change valuation reports', ()
 		2000-01-06 commodity UNUSED
 	`));
 	for (const from of [undefined, new Date('2000-01-04T00:00:00Z'), new Date('2000-01-06T00:00:00Z')]) {
-		assert.deepEqual(valuation_register(withMetadata, 'Holdings', 'EUR', from),
-			valuation_register(ledger, 'Holdings', 'EUR', from));
+		assert.deepEqual(valuationRegister(withMetadata, 'Holdings', 'EUR', from),
+			valuationRegister(ledger, 'Holdings', 'EUR', from));
 	}
 });
 
+test('registers refer to evaluated records and postings across a date range', () => {
+	const ledger = evaluate(parse(source));
+	const from = new Date('2000-01-03');
+	const to = new Date('2000-01-05');
+	const rows = register(ledger, 'Holdings', from, to);
+	const valued = valuationRegister(ledger, 'Holdings', 'EUR', from, to);
+	const [purchase, price] = ledger.statements.filter(s => s.date >= from && s.date < to);
+	assert.equal(rows.length, 2);
+	assert.equal(rows[0].balance.toFixed(), '60');
+	assert.equal(rows[1].balance.toFixed(), '2');
+	for (const [i, row] of rows.entries()) {
+		assert.equal(row.record, purchase);
+		assert.equal(row.entry, purchase.entries[i]);
+	}
+	assert.equal(valued.rows[0].statement, purchase);
+	assert.equal(valued.rows[1].statement, price);
+});
+
 test('valuation register separates account flows from market changes', () => {
-	const report = valuation_register(evaluate(parse(source)), 'Holdings', 'EUR');
+	const report = valuationRegister(evaluate(parse(source)), 'Holdings', 'EUR');
 	assert.equal(report.opening.toString(), '0');
 	assert.equal(report.incoming.toString(), '130');
 	assert.equal(report.outgoing.toString(), '0');
 	assert.equal(report.market.toString(), '5');
 	assert.equal(report.closing.toString(), '135');
-	assert.deepEqual(report.rows.map(row => [row.type, row.flow.toString(), row.before.toString(), row.after.toString()]), [
+	assert.deepEqual(report.rows.map(row => [row.statement.type, row.flow.toString(), row.before.toString(), row.after.toString()]), [
 		['record', '100', '0', '100'],
 		['record', '0', '100', '100'],
 		['price', '0', '100', '110'],
@@ -83,16 +100,16 @@ test('a purchase uses the market price for the flow if the cost cannot be conver
 			Cash -25 USD
 		2000-01-04 price FUND 32 EUR
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.incoming.toString(), '30');
 	assert.equal(report.market.toString(), '2');
 	assert.equal(report.closing.toString(), '32');
 	assert.deepEqual(report.unavailable, []);
-	assert.deepEqual(valuation_register(ledger, 'Cash', 'EUR').missing, ['USD']);
+	assert.deepEqual(valuationRegister(ledger, 'Cash', 'EUR').missing, ['USD']);
 });
 
 test('valuation register carries holdings and prices into a date range', () => {
-	const report = valuation_register(
+	const report = valuationRegister(
 		evaluate(parse(source)), 'Holdings', 'EUR', new Date('2000-01-04T00:00:00.000Z')
 	);
 	assert.equal(report.opening.toString(), '100');
@@ -112,7 +129,7 @@ test('missing historical prices do not leak into a later range', () => {
 			Holdings -1 TOKEN
 			Outside 1 TOKEN
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR', new Date('2000-01-04T00:00:00.000Z'));
+	const report = valuationRegister(ledger, 'Holdings', 'EUR', new Date('2000-01-04T00:00:00.000Z'));
 	assert.deepEqual(report.unavailable, []);
 	assert.deepEqual(report.missing, []);
 });
@@ -125,7 +142,7 @@ test('a quiet range still reports unpriced opening holdings, regardless of metad
 			B
 		2000-01-05 price TOKEN 10 EUR`;
 	for (const extra of ['', '\n2000-01-04 commodity TOKEN']) {
-		const report = valuation_register(evaluate(parse(input + extra)), 'A', 'EUR',
+		const report = valuationRegister(evaluate(parse(input + extra)), 'A', 'EUR',
 			new Date('2000-01-03'), new Date('2000-01-05'));
 		assert.deepEqual(report.rows, []);
 		assert.deepEqual(report.missing, ['TOKEN']);
@@ -143,7 +160,7 @@ test('tiny deposits and quoted purchases do not generate rounding gains or losse
 				A ${posting}
 				B
 		`));
-		const report = valuation_register(ledger, 'A', 'EUR');
+		const report = valuationRegister(ledger, 'A', 'EUR');
 		assert.ok(report.closing.eq('2e-21'));
 		assert.ok(report.market.eq(0));
 	}
@@ -161,8 +178,8 @@ test('a transfer at a known unit price does not create a rounding gain', () => {
 			A -1.999999999999999999999 TOKEN {}
 			B 1.999999999999999999999 TOKEN {}
 	`));
-	const a = valuation_register(ledger, 'A', 'EUR');
-	const b = valuation_register(ledger, 'B', 'EUR');
+	const a = valuationRegister(ledger, 'A', 'EUR');
+	const b = valuationRegister(ledger, 'B', 'EUR');
 	assert.ok(a.market.eq(0));
 	assert.ok(a.closing.plus(b.closing).eq(2));
 	assert.ok(a.outgoing.eq(b.incoming));
@@ -179,7 +196,7 @@ test('unpriced holdings retain their exact cost basis without creating market pr
 			Holdings 1 BOND {20 EUR}
 			Outside -20 EUR
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.incoming.toString(), '40');
 	assert.equal(report.market.toString(), '0');
 	assert.equal(report.closing.toString(), '40');
@@ -195,14 +212,13 @@ test('total transaction prices become exact market observations', () => {
 			Holdings 3 ABC {20 EUR} @@ 100 EUR
 			Outside -60 EUR
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.incoming.toString(), '100');
 	assert.equal(report.market.toString(), '0');
 	assert.equal(report.closing.toString(), '100');
 });
 
 test('costed sale prices remain market observations independently of cash and gain inference', () => {
-	let previous;
 	for (const gain of ['Gains', 'Gains -9 EUR']) {
 		const ledger = evaluate(parse(`
 			2000-01-01 open Holdings
@@ -216,14 +232,18 @@ test('costed sale prices remain market observations independently of cash and ga
 				Cash 29 EUR
 				${gain}
 		`));
-		const report = valuation_register(ledger, 'Holdings', 'EUR');
+		const report = valuationRegister(ledger, 'Holdings', 'EUR');
 		assert.equal(report.incoming.toString(), '40');
 		assert.equal(report.outgoing.toString(), '30');
 		assert.equal(report.market.toString(), '20');
 		assert.equal(report.closing.toString(), '30');
 		assert.deepEqual(report.at_cost, []);
-		if (previous) assert.deepEqual(report, previous);
-		previous = report;
+		assert.deepEqual(report.rows.map(({ before, flow, after }) => [before, flow, after].map(String)), [
+			['0', '40', '40'],
+			['40', '-30', '30'],
+		]);
+		const sale = report.rows[1].statement;
+		assert.equal(Boolean(sale.entries.at(-1).inferred), gain === 'Gains');
 	}
 });
 
@@ -240,7 +260,7 @@ test('a sale valued at cost still flags an unconvertible sale price', () => {
 			Cash 30 EUR
 			Gains
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.ok(report.outgoing.eq(25));
 	assert.ok(report.market.eq(0));
 	assert.deepEqual(report.unavailable, ['FUND']);
@@ -253,7 +273,7 @@ test('a transaction price values every leg of the same transaction', () => {
 			Holdings 100 EUR @ 2 USD
 			Holdings -200 USD
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.incoming.toString(), '0');
 	assert.equal(report.outgoing.toString(), '0');
 	assert.equal(report.market.toString(), '0');
@@ -268,7 +288,7 @@ test('the last observation wins at equal timestamps', () => {
 			2000-01-01 open Outside
 			${statements}
 		`));
-		return valuation_register(ledger, 'Holdings', 'EUR').closing.toString();
+		return valuationRegister(ledger, 'Holdings', 'EUR').closing.toString();
 	}
 	const purchase = `
 		2000-01-02 "buy"
@@ -278,12 +298,13 @@ test('the last observation wins at equal timestamps', () => {
 	assert.equal(closing(`2000-01-02 price ABC 12 EUR\n${purchase}`), '10');
 });
 
-test('valuation requires evaluated posting weights', () => {
-	assert.throws(() => valuation_register(parse(source), 'Holdings', 'EUR'), /evaluated ledger/);
+test('registers require an evaluated ledger and valuation requires posting weights', () => {
+	assert.throws(() => register(parse(source), 'Holdings'), /evaluated ledger/);
+	assert.throws(() => valuationRegister(parse(source), 'Holdings', 'EUR'), /evaluated ledger/);
 	const ledger = evaluate(parse(source));
 	const entry = ledger.statements.find(statement => statement.type === 'record').entries[0];
 	delete entry.weights;
-	assert.throws(() => valuation_register(ledger, 'Holdings', 'EUR'), /missing posting weights/);
+	assert.throws(() => valuationRegister(ledger, 'Holdings', 'EUR'), /missing posting weights/);
 });
 
 test('missing prices preserve the known portion of mixed holdings', () => {
@@ -297,7 +318,7 @@ test('missing prices preserve the known portion of mixed holdings', () => {
 			Holdings 1 FUND
 			Outside -1 FUND
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.closing.toString(), '20');
 	assert.equal(report.market.toString(), '0');
 	assert.deepEqual(report.at_cost, ['FUND']);
@@ -320,7 +341,7 @@ test('transfers retain known cost flows when some cost currencies cannot be conv
 			Holdings -2 FUND {}
 			Outside 2 FUND {}
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.incoming.toString(), '10');
 	assert.equal(report.outgoing.toString(), '10');
 	assert.equal(report.market.toString(), '0');
@@ -337,7 +358,7 @@ test('positive total prices are valid even when their derived unit price rounds 
 			Holdings 1000000000000000000000 TOKEN @@ 1 EUR
 			Outside -1 EUR
 	`));
-	const report = valuation_register(ledger, 'Holdings', 'EUR');
+	const report = valuationRegister(ledger, 'Holdings', 'EUR');
 	assert.equal(report.incoming.toString(), '1');
 	assert.equal(report.closing.toString(), '1');
 	assert.equal(report.market.toString(), '0');
@@ -358,13 +379,13 @@ test('cost tracks remaining lots but converts uncosted cash at current rates', (
 			B
 		2000-01-05 price USD 3 EUR
 	`));
-	const cost = valuation_register(ledger, 'A', 'EUR', new Date('2000-01-04'), undefined, 'cost');
+	const cost = valuationRegister(ledger, 'A', 'EUR', new Date('2000-01-04'), undefined, 'cost');
 	assert.equal(cost.opening.toFixed(), '80');
 	assert.equal(cost.outgoing.toFixed(), '20');
 	assert.equal(cost.closing.toFixed(), '70');
 	assert.equal(cost.market.toFixed(), '10');
-	assert.equal(valuation_register(ledger, 'A', 'EUR').closing.toFixed(), '110');
-	const units = valuation_register(ledger, 'A', 'FUND', undefined, undefined, 'units');
+	assert.equal(valuationRegister(ledger, 'A', 'EUR').closing.toFixed(), '110');
+	const units = valuationRegister(ledger, 'A', 'FUND', undefined, undefined, 'units');
 	assert.deepEqual(units.rows.map(row => row.after.toFixed()), ['3', '2']);
 });
 
@@ -379,7 +400,7 @@ test('missing conversions preserve the exact unconverted remainder', () => {
 			A 0.000000000000000000002 FUND
 			B
 	`));
-	const report = valuation_register(ledger, 'A', 'EUR');
+	const report = valuationRegister(ledger, 'A', 'EUR');
 	assert.equal(report.closing.toFixed(), '12');
 	assert.deepEqual(report.residual, ['0.000000000000000000002 FUND']);
 	assert.deepEqual(report.at_cost, ['FUND']);

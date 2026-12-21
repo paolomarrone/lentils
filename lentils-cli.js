@@ -2,10 +2,9 @@
 
 import * as runtime from './lentils-runtime.js';
 import pkg from './package.json' with { type: 'json' };
-import { evaluate, parseDay } from './lentils.js';
+import { evaluate, parseDay, register } from './lentils.js';
 import { inventory_lines, format_entry } from './lentils-format.js';
 import { load } from './lentils-load.js';
-import { register } from './lentils-register.js';
 
 const usage = `
 	Usage:
@@ -137,7 +136,8 @@ function print_accounts(accounts, log = console.log) {
 
 function print_register(rows, log) {
 	log('Date\tDescription\tAccount\tPosting\tBalance');
-	for (const { date, info, flag, links, entry, balance } of rows) {
+	for (const { record, entry, balance } of rows) {
+		const { date, info, flag, links } = record;
 		const description = [flag, info, ...links].filter(Boolean).join(' ');
 		log([
 			date.toISOString().slice(0, 19).replace('T', ' '), description, entry.account,

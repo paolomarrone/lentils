@@ -63,7 +63,7 @@ test('zampone serves its SPA shell and frontend modules', async () => {
 			const asset = new URL(`./web/vendor/${family}.woff2`, import.meta.url);
 			assert.deepEqual(Buffer.from(await font.arrayBuffer()), readFileSync(asset));
 		}
-		for (const path of ['/accounts.js', '/journal.js', '/period.js', '/gush.js', '/table.js', '/big.mjs']) {
+		for (const path of ['/accounts.js', '/journal.js', '/period.js', '/gush.js', '/components.js', '/big.mjs']) {
 			const module = await fetch(base + path);
 			assert.equal(module.status, 200);
 			assert.match(module.headers.get('content-type'), /^text\/javascript/);
@@ -247,9 +247,11 @@ test('commodity metadata does not change Zampone reports or transaction fields',
 
 test('zampone returns JSON errors for invalid API requests', async () => {
 	await with_server(async base => {
-		const missing = await fetch(`${base}/api/register/Missing`);
-		assert.equal(missing.status, 404);
-		assert.match((await missing.json()).error, /Unknown account/);
+		for (const account of ['Missing', '__proto__', 'constructor']) {
+			const missing = await fetch(`${base}/api/register/${account}`);
+			assert.equal(missing.status, 404);
+			assert.equal((await missing.json()).error, `Unknown account: ${account}`);
+		}
 
 		const invalid = await fetch(`${base}/api/accounts?to=2040-02-30`);
 		assert.equal(invalid.status, 400);

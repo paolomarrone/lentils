@@ -1,8 +1,7 @@
 import './vendor/d3.min.js';
 import Big from '../../big.mjs';
-import { el } from './components.js';
+import { el, scroll_to_row } from './components.js';
 import { record_id } from './router.js';
-import { scroll_to_row } from './table.js';
 
 const d3 = globalThis.d3;
 const day = 86400000;

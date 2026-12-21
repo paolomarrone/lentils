@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { compare_amounts, decimal_parts, decimal_column, scroll_to_row, table_rows } from './web/table.js';
+import { compare_amounts, decimal_parts, decimal_column, scroll_to_row, table_rows } from './web/components.js';
 
 test('a jump after sorting fills the destination and its neighbours only once', t => {
 	const watched = new Set();

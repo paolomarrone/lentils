@@ -40,6 +40,19 @@ test('evaluate rejects repeated commodity declarations, without affecting syntax
 	}
 });
 
+test('the account index shares the accounts of each evaluation', () => {
+	const parsed = parseLedger(`
+		2000-01-01 open __proto__
+		2000-01-02 open __proto__:Cash
+	`);
+	const early = evaluate(parsed, { before: new Date('2000-01-02') });
+	const ledger = evaluate(parsed);
+	assert.equal(early.accountsById['__proto__:Cash'], undefined);
+	assert.equal(ledger.accountsById.constructor, undefined);
+	assert.notEqual(early.accountsById.__proto__, ledger.accountsById.__proto__);
+	for (const account of ledger.accounts) assert.equal(ledger.accountsById[account.id], account);
+});
+
 test('fills a missing posting from the transaction residual', () => {
 	const { statements, accounts } = evaluateLedger(`
 	2000-01-01 open Assets

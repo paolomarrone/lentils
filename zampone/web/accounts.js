@@ -1,7 +1,9 @@
 import Big from '../../big.mjs';
-import { el, empty, date_text, account_link, reference_link, route_link } from './components.js';
+import {
+	el, empty, date_text, account_link, reference_link, route_link,
+	compare_amounts, decimal_column, table_head, table_rows,
+} from './components.js';
 import { accounts_route, journal_route, location_for, record_id } from './router.js';
-import { compare_amounts, decimal_column, table_head, table_rows } from './table.js';
 import { period_choices } from './period.js';
 
 const collapsed = new Set();

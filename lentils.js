@@ -1,5 +1,4 @@
 import Big from './big.mjs';
-import { prorate } from './lentils-prices.js';
 
 const DEFAULT_BOOKING_METHOD = 'AVG';
 
@@ -17,60 +16,7 @@ function parseDay(value, next = false) {
 	return date;
 }
 
-function includesAccount(parent, id) {
-	return id === parent || id.startsWith(`${parent}:`);
-}
-
-function storeLot(account, lot, at) {
-	const lots = account.lots[lot.commodity] ??= [];
-	if (account.booking_method === 'FIFO' || !lots.length) {
-		const last = lots[lots.length - 1];
-		lots.push(lot);
-		// Only transfers can bring in lots older than the last acquisition.
-		if (last && last.date > lot.date) {
-			lots.sort((left, right) => left.date - right.date);
-		}
-		return;
-	}
-
-	// AVG keeps a single lot per commodity.
-	const current = lots[0];
-	if (current.cost_commodity !== lot.cost_commodity) {
-		throw new Error(`${at}: cannot average ${lot.commodity} lots priced in different commodities`);
-	}
-	current.amount = current.amount.plus(lot.amount);
-	current.total_cost_amount = current.total_cost_amount.plus(lot.total_cost_amount);
-	current.cost_amount = current.total_cost_amount.div(current.amount);
-	current.date = new Date(Math.max(current.date, lot.date));
-}
-
-function splitLot(lot, amount) {
-	const { amount: units, total_cost_amount: total } = lot;
-	const part = { ...lot, amount };
-	lot.amount = units.minus(amount);
-	// Prorate the smaller part so a tiny remainder never rounds away.
-	const [small, large] = amount.lt(lot.amount) ? [part, lot] : [lot, part];
-	small.total_cost_amount = prorate(total, units, small.amount);
-	large.total_cost_amount = total.minus(small.total_cost_amount);
-	for (const side of [part, lot]) side.cost_amount = side.total_cost_amount.div(side.amount);
-	return part;
-}
-
-function consumeLots(lots, commodity, quantity, line) {
-	const consumed = [];
-	let remaining = quantity;
-	while (remaining.gt(0)) {
-		const lot = lots[0];
-		if (!lot) throw new Error(`${line}: insufficient lots to book ${quantity.toString()} ${commodity}`);
-		if (lot.amount.gt(remaining)) {
-			consumed.push(splitLot(lot, remaining));
-			break;
-		}
-		consumed.push(lots.shift());
-		remaining = remaining.minus(lot.amount);
-	}
-	return consumed;
-}
+// Parsing
 
 const commodityPattern = /[\w$£€.]+(?:-[\w$£€.]+)*/.source;
 
@@ -291,6 +237,12 @@ function commodityDeclarations(statements) {
 	return declarations;
 }
 
+// Accounts
+
+function includesAccount(parent, id) {
+	return id === parent || id.startsWith(`${parent}:`);
+}
+
 function evaluate(parsed, { before } = {}) {
 	const statements = before ? parsed.statements.filter(statement => statement.date < before) : parsed.statements;
 	commodityDeclarations(statements);
@@ -300,7 +252,7 @@ function evaluate(parsed, { before } = {}) {
 	for (const account of accounts) {
 		if (!account.parent) rollUp(account);
 	}
-	return { statements: balanced, accounts, options: parsed.options };
+	return { statements: balanced, accounts, accountsById, options: parsed.options };
 }
 
 function createAccount(id, bookingMethod, parent) {
@@ -385,69 +337,96 @@ function buildAccounts(options, statements) {
 	return accountsById;
 }
 
+function addAmount(target, commodity, amount) {
+	target[commodity] ??= new Big(0);
+	target[commodity] = target[commodity].plus(amount);
+}
+
+function accumulateAmounts(target, source) {
+	for (const [commodity, amount] of Object.entries(source)) {
+		addAmount(target, commodity, amount);
+	}
+}
+
+function rollUp(account) {
+	const commodities = Object.create(null);
+	const lots = Object.create(null);
+	const children = account.children.map(rollUp);
+	for (const source of [account, ...children]) {
+		accumulateAmounts(commodities, source.commodities);
+		for (const [commodity, items] of Object.entries(source.lots)) {
+			const target = lots[commodity] ??= [];
+			for (const lot of items) target.push(lot);
+		}
+	}
+	account.rolled = { commodities, lots };
+	return account.rolled;
+}
+
+// Lots
+
+function storeLot(account, lot, at) {
+	const lots = account.lots[lot.commodity] ??= [];
+	if (account.booking_method === 'FIFO' || !lots.length) {
+		const last = lots[lots.length - 1];
+		lots.push(lot);
+		// Only transfers can bring in lots older than the last acquisition.
+		if (last && last.date > lot.date) {
+			lots.sort((left, right) => left.date - right.date);
+		}
+		return;
+	}
+
+	// AVG keeps a single lot per commodity.
+	const current = lots[0];
+	if (current.cost_commodity !== lot.cost_commodity) {
+		throw new Error(`${at}: cannot average ${lot.commodity} lots priced in different commodities`);
+	}
+	current.amount = current.amount.plus(lot.amount);
+	current.total_cost_amount = current.total_cost_amount.plus(lot.total_cost_amount);
+	current.cost_amount = current.total_cost_amount.div(current.amount);
+	current.date = new Date(Math.max(current.date, lot.date));
+}
+
+function splitLot(lot, amount) {
+	const { amount: units, total_cost_amount: total } = lot;
+	const part = { ...lot, amount };
+	lot.amount = units.minus(amount);
+	// Prorate the smaller part so a tiny remainder never rounds away.
+	const [small, large] = amount.lt(lot.amount) ? [part, lot] : [lot, part];
+	small.total_cost_amount = prorate(total, units, small.amount);
+	large.total_cost_amount = total.minus(small.total_cost_amount);
+	for (const side of [part, lot]) side.cost_amount = side.total_cost_amount.div(side.amount);
+	return part;
+}
+
+function consumeLots(lots, commodity, quantity, line) {
+	const consumed = [];
+	let remaining = quantity;
+	while (remaining.gt(0)) {
+		const lot = lots[0];
+		if (!lot) throw new Error(`${line}: insufficient lots to book ${quantity.toString()} ${commodity}`);
+		if (lot.amount.gt(remaining)) {
+			consumed.push(splitLot(lot, remaining));
+			break;
+		}
+		consumed.push(lots.shift());
+		remaining = remaining.minus(lot.amount);
+	}
+	return consumed;
+}
+
+// Balancing
+
 function balance(statements, accountsById) {
 	const evaluated = [];
 
 	for (const statement of statements) {
-		const at = location(statement);
 		if (statement.type === 'record') {
-			const entries = statement.entries.map(entry => ({ ...entry }));
-			const residuals = Object.create(null);
-			const transfers = Object.create(null);
-			const receivingEntries = [];
-			let blank;
-
-			function post(entry) {
-				entry.weights = settleEntry(statement, entry, accountsById[entry.account], transfers);
-				accumulateAmounts(residuals, entry.weights);
-			}
-
-			for (const entry of entries) {
-				if (!entry.commodity) {
-					if (blank) throw new Error(`${at}: too many empty entries`);
-					blank = entry;
-					continue;
-				}
-
-				// A receiving posting can precede the lots it draws from.
-				if (entry.cost && !entry.cost.commodity && entry.amount.gt(0)) {
-					receivingEntries.push(entry);
-					continue;
-				}
-				post(entry);
-			}
-
-			for (const entry of receivingEntries) post(entry);
-			if (Object.values(transfers).some(lots => lots.length)) {
-				throw new Error(`${at}: unmatched transfer; use matching {} postings or an explicit sale price`);
-			}
-
-			if (blank) {
-				const inferred = Object.entries(residuals)
-					.filter(([, amount]) => !amount.eq(0))
-					.map(([commodity, amount]) => ({
-						account: blank.account,
-						amount: amount.times(-1),
-						commodity,
-						inferred: true,
-					}));
-
-				entries.splice(entries.indexOf(blank), 1, ...inferred);
-				for (const entry of inferred) post(entry);
-			}
-
-			if (!entries.length) throw new Error(`${at}: transaction requires at least one posting with an amount`);
-
-			const remaining = Object.entries(residuals)
-				.filter(([, amount]) => !amount.eq(0))
-				.map(([commodity, amount]) => `${amount.toFixed()} ${commodity}`);
-			if (remaining.length) {
-				throw new Error(`${at}: doesn't balance to 0 (${remaining.join(', ')})`);
-			}
-
-			evaluated.push({ ...statement, entries });
+			evaluated.push(balanceRecord(statement, accountsById));
 			continue;
 		}
+		const at = location(statement);
 		if (statement.type === 'price' && (statement.amount.lte(0) || statement.base === statement.quote)) {
 			throw new Error(`${at}: prices must be positive and convert distinct commodities`);
 		}
@@ -465,6 +444,64 @@ function balance(statements, accountsById) {
 	}
 
 	return evaluated;
+}
+
+function balanceRecord(record, accountsById) {
+	const at = location(record);
+	const entries = record.entries.map(entry => ({ ...entry }));
+	const residuals = Object.create(null);
+	const transfers = Object.create(null);
+	const receivingEntries = [];
+	let blank;
+
+	function post(entry) {
+		entry.weights = settleEntry(record, entry, accountsById[entry.account], transfers);
+		accumulateAmounts(residuals, entry.weights);
+	}
+
+	for (const entry of entries) {
+		if (!entry.commodity) {
+			if (blank) throw new Error(`${at}: too many empty entries`);
+			blank = entry;
+			continue;
+		}
+
+		// A receiving posting can precede the lots it draws from.
+		if (entry.cost && !entry.cost.commodity && entry.amount.gt(0)) {
+			receivingEntries.push(entry);
+			continue;
+		}
+		post(entry);
+	}
+
+	for (const entry of receivingEntries) post(entry);
+	if (Object.values(transfers).some(lots => lots.length)) {
+		throw new Error(`${at}: unmatched transfer; use matching {} postings or an explicit sale price`);
+	}
+
+	if (blank) {
+		const inferred = Object.entries(residuals)
+			.filter(([, amount]) => !amount.eq(0))
+			.map(([commodity, amount]) => ({
+				account: blank.account,
+				amount: amount.times(-1),
+				commodity,
+				inferred: true,
+			}));
+
+		entries.splice(entries.indexOf(blank), 1, ...inferred);
+		for (const entry of inferred) post(entry);
+	}
+
+	if (!entries.length) throw new Error(`${at}: transaction requires at least one posting with an amount`);
+
+	const remaining = Object.entries(residuals)
+		.filter(([, amount]) => !amount.eq(0))
+		.map(([commodity, amount]) => `${amount.toFixed()} ${commodity}`);
+	if (remaining.length) {
+		throw new Error(`${at}: doesn't balance to 0 (${remaining.join(', ')})`);
+	}
+	return { ...record, entries };
 }
 
 function accountBalance(account, commodity) {
@@ -525,31 +562,248 @@ function settleEntry(record, entry, account, transfers) {
 	return weights;
 }
 
-function addAmount(target, commodity, amount) {
-	target[commodity] ??= new Big(0);
-	target[commodity] = target[commodity].plus(amount);
+// Prices and conversion
+
+function createPrices() {
+	return Object.create(null);
 }
 
-function accumulateAmounts(target, source) {
-	for (const [commodity, amount] of Object.entries(source)) {
-		addAmount(target, commodity, amount);
-	}
+function setPrice(prices, base, quote, quoteAmount, baseAmount = new Big(1)) {
+	if (quoteAmount.lte(0) || baseAmount.lte(0)) throw new Error('prices must be positive');
+	if (base === quote) return;
+	prices[base] ??= Object.create(null);
+	prices[quote] ??= Object.create(null);
+	prices[base][quote] = { numerator: quoteAmount, denominator: baseAmount };
+	prices[quote][base] = { numerator: baseAmount, denominator: quoteAmount };
 }
 
-function rollUp(account) {
-	const commodities = Object.create(null);
-	const lots = Object.create(null);
-	const children = account.children.map(rollUp);
-	for (const source of [account, ...children]) {
-		accumulateAmounts(commodities, source.commodities);
-		for (const [commodity, items] of Object.entries(source.lots)) {
-			const target = lots[commodity] ??= [];
-			for (const lot of items) target.push(lot);
+function ratio(prices, base, quote) {
+	if (prices[base]?.[quote]) return prices[base][quote];
+	const seen = new Set([base]);
+	const queue = [[base, new Big(1), new Big(1)]];
+	for (let index = 0; index < queue.length; index++) {
+		const [current, numerator, denominator] = queue[index];
+		for (const [next, edge] of Object.entries(prices[current] ?? {})) {
+			if (seen.has(next)) continue;
+			const result = {
+				numerator: numerator.times(edge.numerator),
+				denominator: denominator.times(edge.denominator),
+			};
+			if (next === quote) return result;
+			seen.add(next);
+			queue.push([next, result.numerator, result.denominator]);
 		}
 	}
-	account.rolled = { commodities, lots };
-	return account.rolled;
 }
 
-export { parse, parseLines, evaluate, commodityDeclarations, commodityPattern, parseDay,
-	includesAccount, addAmount, accumulateAmounts };
+function divide(product, units, places) {
+	if (places <= Big.DP) return product.div(units);
+	const Decimal = Big();
+	Decimal.DP = places;
+	return new Big(new Decimal(product).div(units));
+}
+
+function scale(value) {
+	return value.c.length - value.e - 1;
+}
+
+function prorate(total, units, amount) {
+	if (amount.eq(units)) return total;
+	if (units.eq(1)) return total.times(amount);
+
+	const product = total.times(amount);
+	// For recurring decimals, preserve the total's scale and at least Big.DP significant digits.
+	const roundingPlaces = Math.max(Big.DP, scale(total), Big.DP + units.e - product.e);
+
+	// A terminating quotient may need more places. After shifting the decimal
+	// points, only factors of 2 and 5 can remain in the reduced denominator.
+	// Four places per divisor digit cover even a power of 2 (2^4 > 10).
+	const exactBound = scale(product) - scale(units) + 4 * units.c.length;
+	if (exactBound > roundingPlaces) {
+		const candidate = divide(product, units, exactBound);
+		if (candidate.times(units).eq(product)) return candidate;
+	}
+	return divide(product, units, roundingPlaces);
+}
+
+function convert(prices, amount, base, quote) {
+	if (base === quote) return amount;
+	const current = ratio(prices, base, quote);
+	return current && prorate(current.numerator, current.denominator, amount);
+}
+
+// Valuation
+
+function addPosition(inventory, { commodity: unit, amount, cost, weights }) {
+	const position = inventory[unit] ??= { quantity: new Big(0), basis: Object.create(null) };
+	position.quantity = position.quantity.plus(amount);
+	// A price observes an exchange rate. Only a lot has a cost basis.
+	if (cost) accumulateAmounts(position.basis, weights);
+	else addAmount(position.basis, unit, amount);
+}
+
+function valueWeights(weights, quote, prices) {
+	let total = new Big(0);
+	const residual = [];
+	for (const [unit, amount] of Object.entries(weights)) {
+		if (amount.eq(0)) continue;
+		const converted = convert(prices, amount, unit, quote);
+		if (converted === undefined) residual.push({ amount, commodity: unit });
+		else total = total.plus(converted);
+	}
+	return { total, missing: residual.length > 0, residual };
+}
+
+function valueInventory(inventory, quote, prices, mode) {
+	let total = new Big(0);
+	const missing = [], at_cost = [];
+	const unconverted = Object.create(null);
+	for (const [unit, { quantity, basis }] of Object.entries(inventory)) {
+		if (mode === 'units') {
+			if (unit === quote) total = quantity;
+			continue;
+		}
+		if (mode === 'market') {
+			const market = convert(prices, quantity, unit, quote);
+			if (market !== undefined) {
+				total = total.plus(market);
+				continue;
+			}
+			if (!quantity.eq(basis[unit] ?? 0)) at_cost.push(unit);
+		}
+		const cost = valueWeights(basis, quote, prices);
+		total = total.plus(cost.total);
+		if (cost.missing) {
+			missing.push(unit);
+			for (const { commodity, amount } of cost.residual) addAmount(unconverted, commodity, amount);
+		}
+	}
+	const residual = Object.entries(unconverted)
+		.filter(([, amount]) => !amount.eq(0))
+		.map(([unit, amount]) => amount.toFixed() + ' ' + unit);
+	return { total, missing, at_cost, residual };
+}
+
+function entryValue(entry, quote, prices, mode) {
+	if (mode === 'cost' && entry.cost) return valueWeights(entry.weights, quote, prices);
+	if (entry.commodity === quote) return { total: entry.amount, missing: false };
+	const valuation = entry.price ?? (entry.cost?.commodity ? entry.cost : undefined);
+	if (valuation) {
+		const total = entry.amount.lt(0) ? valuation.total_amount.times(-1) : valuation.total_amount;
+		const result = valueWeights({ [valuation.commodity]: total }, quote, prices);
+		if (!result.missing) return result;
+	}
+	const market = convert(prices, entry.amount, entry.commodity, quote);
+	if (market !== undefined) return { total: market, missing: false };
+	const cost = valueWeights(entry.weights, quote, prices);
+	if (entry.price) cost.missing = true;
+	return cost;
+}
+
+function observePrices(prices, statement) {
+	if (statement.type === 'price') {
+		setPrice(prices, statement.base, statement.quote, statement.amount);
+	} else if (statement.type === 'record') {
+		for (const entry of statement.entries) {
+			if (entry.price) setPrice(prices, entry.commodity, entry.price.commodity,
+				entry.price.total_amount, entry.amount.abs());
+		}
+	}
+}
+
+// Registers
+
+function checkRegisterAccount({ accountsById }, accountId) {
+	if (!accountsById) throw new Error('register requires an evaluated ledger');
+	if (!accountsById[accountId]) throw new Error(`Unknown account: ${accountId}`);
+}
+
+function register(ledger, accountId, from, to) {
+	checkRegisterAccount(ledger, accountId);
+	const totals = Object.create(null);
+	const rows = [];
+	for (const statement of ledger.statements) {
+		if (to && statement.date >= to) break;
+		if (statement.type !== 'record') continue;
+		for (const entry of statement.entries) {
+			if (!includesAccount(accountId, entry.account)) continue;
+			addAmount(totals, entry.commodity, entry.amount);
+			if (from && statement.date < from) continue;
+			rows.push({ record: statement, entry, balance: totals[entry.commodity] });
+		}
+	}
+	return rows;
+}
+
+function valuationRegister(ledger, accountId, quote, from, to, mode = 'market') {
+	checkRegisterAccount(ledger, accountId);
+	const inventory = Object.create(null);
+	const prices = createPrices();
+	const rows = [];
+	const unavailable = new Set();
+	let opening, last;
+	let incoming = new Big(0);
+	let outgoing = new Big(0);
+
+	function current() {
+		const result = valueInventory(inventory, quote, prices, mode);
+		for (const commodity of result.missing) unavailable.add(commodity);
+		return result;
+	}
+
+	for (const statement of ledger.statements) {
+		if (to && statement.date >= to) break;
+		if (statement.type !== 'record' && statement.type !== 'price') continue;
+		const active = !from || statement.date >= from;
+		if (active && !last) {
+			last = current();
+			opening = last;
+		}
+		let flow = new Big(0);
+		let relevant = false;
+
+		observePrices(prices, statement);
+		if (statement.type === 'record') {
+			for (const entry of statement.entries) {
+				if (!includesAccount(accountId, entry.account)) continue;
+				if (mode === 'units' && entry.commodity !== quote) continue;
+				relevant = true;
+				if (!entry.weights) throw new Error('evaluated ledger is missing posting weights');
+				if (active) {
+					const converted = entryValue(entry, quote, prices, mode);
+					flow = flow.plus(converted.total);
+					if (converted.missing) unavailable.add(entry.commodity);
+				}
+				addPosition(inventory, entry);
+			}
+			if (!relevant && !statement.entries.some(entry => entry.price)) continue;
+		}
+
+		if (!active) continue;
+		const before = last.total;
+		last = current();
+		const after = last.total;
+		if (flow.gt(0)) incoming = incoming.plus(flow);
+		if (flow.lt(0)) outgoing = outgoing.minus(flow);
+		if (relevant || !after.eq(before)) {
+			rows.push({ statement, flow, before, after });
+		}
+	}
+
+	last ??= current();
+	const closing = last.total;
+	opening ??= last;
+	const market = closing.minus(opening.total).minus(incoming).plus(outgoing);
+	return {
+		opening: opening.total, incoming, outgoing, market, closing, rows,
+		opening_residual: opening.residual, opening_at_cost: opening.at_cost, residual: last.residual,
+		missing: last.missing, at_cost: last.at_cost, unavailable: [...unavailable],
+	};
+}
+
+export {
+	parse, parseLines, evaluate, commodityDeclarations, commodityPattern, parseDay,
+	includesAccount, addAmount, accumulateAmounts,
+	createPrices, setPrice, convert, observePrices,
+	addPosition, entryValue, valueInventory, register, valuationRegister,
+};

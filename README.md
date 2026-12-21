@@ -92,14 +92,13 @@ from that project. Here, `text` contains the [example ledger](#example).
 ```js
 import { parse, evaluate } from 'lentils';
 
-const { accounts } = evaluate(parse(text));
-const bank = accounts.find(account => account.id === 'Bank');
-console.log(bank.commodities.EUR.toString()); // 5880
+const { accountsById } = evaluate(parse(text));
+console.log(accountsById.Bank.commodities.EUR.toString()); // 5880
 ```
 
-For QuickJS or the browser, copy `lentils.js`, `lentils-prices.js` and
-`big.mjs` together and import from `'./lentils.js'`. The engine works in
-memory. Your program handles file access and any `include` directives.
+For QuickJS or the browser, copy `lentils.js` and `big.mjs` together and
+import from `'./lentils.js'`. The engine works in memory. Your program
+handles file access and any `include` directives.
 
 ## Documentation
 

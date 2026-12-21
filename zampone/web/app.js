@@ -1,9 +1,8 @@
 import { accounts_page, account_page, totals_table } from './accounts.js';
-import { combobox, journal_page, journal_filters } from './journal.js';
-import { el, route_link } from './components.js';
+import { journal_page, journal_filters } from './journal.js';
+import { el, route_link, combobox, fill_table, scroll_to_row } from './components.js';
 import { accounts_route, decode, journal_route, location_for, parse_location } from './router.js';
 import { calendar_period, period_choices } from './period.js';
-import { fill_table, scroll_to_row } from './table.js';
 
 const content = document.querySelector('#content');
 const form = document.querySelector('#filters');

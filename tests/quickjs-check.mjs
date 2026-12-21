@@ -3,8 +3,7 @@ import * as os from 'os';
 import pkg from '../package.json' with { type: 'json' };
 import { run } from '../lentils-cli.js';
 import { load } from '../lentils-load.js';
-import { evaluate } from '../lentils.js';
-import { valuation_register } from '../lentils-value.js';
+import { evaluate, valuationRegister } from '../lentils.js';
 import { resolve } from '../lentils-quickjs.js';
 
 let checks = 0;
@@ -66,8 +65,8 @@ include "${directory}/accounts.lentils"
 	check(parsed.statements[2].line === 1, 'included source line');
 	const ledger = evaluate(parsed);
 	check(ledger.options[0].name === 'currency' && ledger.options[0].value === 'EUR', 'reference currency');
-	check(ledger.accounts.find(a => a.id === 'Assets').commodities.EUR.toString() === '0.3', 'exact decimal addition');
-	const valued = valuation_register(ledger, 'Assets', 'EUR');
+	check(ledger.accountsById.Assets.commodities.EUR.toString() === '0.3', 'exact decimal addition');
+	const valued = valuationRegister(ledger, 'Assets', 'EUR');
 	check(valued.closing.toString() === '0.3', 'exact valuation');
 	const balance = command(['balance', main]);
 	check(balance.status === 0 && !balance.errors, 'balance command');
