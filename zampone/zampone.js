@@ -5,6 +5,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import pkg from '../package.json' with { type: 'json' };
 import { evaluate, includesAccount, parseDay } from '../lentils.js';
 import { inventory_lines, format_entry } from '../lentils-format.js';
 import { load } from '../lentils-load.js';
@@ -390,7 +391,7 @@ function main(args) {
 		return 1;
 	}
 	create_zampone(file).listen(port, '127.0.0.1', () => {
-		console.log(`zampone · http://127.0.0.1:${port}`);
+		console.log(`zampone ${pkg.version} · http://127.0.0.1:${port}`);
 	});
 	return 0;
 }

@@ -214,6 +214,9 @@ node lentils-cli.js register tests/test.lentils Assets:Receivables --from 2039-1
 
 Date filters limit the report. Lentils still checks the entire ledger.
 
+Run `node lentils-cli.js --version` or `node lentils-price.js --version` to
+check the installed version. Zampone prints it at startup beside the URL.
+
 ## QuickJS and Plan 9
 
 For the CLI, replace `node` with `qjs`. Run the QuickJS checks with

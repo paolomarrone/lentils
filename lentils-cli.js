@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import * as runtime from './lentils-runtime.js';
+import pkg from './package.json' with { type: 'json' };
 import { evaluate, parseDay } from './lentils.js';
 import { inventory_lines, format_entry } from './lentils-format.js';
 import { load } from './lentils-load.js';
@@ -8,9 +9,10 @@ import { register } from './lentils-register.js';
 
 const usage = `
 	Usage:
-	  lentils-cli parse <file>
-	  lentils-cli balance <file> [--at YYYY-MM-DD]
-	  lentils-cli register <file> <account> [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+	  lentils parse <file>
+	  lentils balance <file> [--at YYYY-MM-DD]
+	  lentils register <file> <account> [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+	  lentils --version
 	Commands:
 	  parse    Parse the ledger file and show parsed transactions
 	  balance  Compute and display account balances
@@ -36,6 +38,10 @@ function run(args, io = {}) {
 	const [command, filePath, accountId] = args;
 	let cli_options;
 
+	if (command === '--version' && args.length === 1) {
+		log(`lentils ${pkg.version}`);
+		return 0;
+	}
 	if (command === 'help' && args.length === 1) {
 		log(usage);
 		return 0;

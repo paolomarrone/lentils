@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { format } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
+import pkg from '../package.json' with { type: 'json' };
 import { run } from '../lentils-cli.js';
 
 test('balance command prints statements and accounts for a simple ledger', () => {
@@ -136,6 +137,12 @@ function runLedger(args, input = '') {
 	});
 	return { status, output, errors };
 }
+
+test('CLI reports the package version without a ledger', () => {
+	assert.deepEqual(runLedger(['--version']), {
+		status: 0, output: [`lentils ${pkg.version}`], errors: [],
+	});
+});
 
 test('CLI displays commodity declarations and quoted properties in parse and balance output', () => {
 	for (const command of ['parse', 'balance']) {
@@ -364,11 +371,11 @@ test('CLI requires exactly the arguments advertised for each command', () => {
 		['register', 'ledger.lentils', 'Assets', '--at', '2000-01-01'],
 		['parse', 'ledger.lentils', 'Assets'], ['balance', 'ledger.lentils', 'Assets'],
 		['balance', 'ledger.lentils', '--from', '2000-01-01'],
-		['help', 'ledger.lentils'],
+		['help', 'ledger.lentils'], ['--version', 'ledger.lentils'],
 	]) {
 		const result = runLedger(args);
 		assert.equal(result.status, 1);
-		assert.match(result.output.join('\n'), /lentils-cli register <file> <account>/);
+		assert.match(result.output.join('\n'), /lentils register <file> <account>/);
 	}
 });
 

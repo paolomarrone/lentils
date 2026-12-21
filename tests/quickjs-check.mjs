@@ -1,5 +1,6 @@
 import * as std from 'std';
 import * as os from 'os';
+import pkg from '../package.json' with { type: 'json' };
 import { run } from '../lentils-cli.js';
 import { load } from '../lentils-load.js';
 import { evaluate } from '../lentils.js';
@@ -80,6 +81,8 @@ include "${directory}/accounts.lentils"
 	check(register.output.endsWith('0.2 EUR\t0.3 EUR'), 'register keeps prior balance');
 	check(command(['parse', main]).status === 0, 'parse command');
 	check(command(['help']).status === 0, 'help command');
+	const version = command(['--version']);
+	check(version.status === 0 && version.output === `lentils ${pkg.version}`, 'package version');
 	check(command(['balance', main, '--at', '2040-02-30']).status === 1, 'invalid report date');
 	check(command(['balance', `${directory}/missing`]).status === 1, 'missing ledger');
 	check(command(['balance', directory]).status === 1, 'directory is not a ledger');

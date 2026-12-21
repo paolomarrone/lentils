@@ -61,7 +61,9 @@ Run `node lentils-cli.js balance tests/test.lentils` to check the whole
 ledger and print the statements and account balances.
 
 **Lentils is still in alpha.** Keep backups and verify the results.
-The file format may change.
+Until 1.0, patch releases fix bugs and minor releases may change the file
+format or API. [Release notes](https://github.com/paolomarrone/lentils/releases)
+highlight changes that can affect balances or valuations.
 
 ## Features
 

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import pkg from '../package.json' with { type: 'json' };
 import { run } from '../lentils-price.js';
 import { parse, evaluate } from '../lentils.js';
 
@@ -185,6 +186,12 @@ test('all supported provider properties are fetched in declaration order without
 	});
 });
 
+test('price reports the package version offline', async () => {
+	assert.deepEqual(await command(['--version']), {
+		code: 0, output: [`lentils-price ${pkg.version}`], errors: [], calls: [],
+	});
+});
+
 test('price help is offline; malformed arguments fail before requesting anything', async () => {
 	for (const option of ['--help', '-h', 'help']) {
 		const result = await command([option]);
@@ -198,7 +205,7 @@ test('price help is offline; malformed arguments fail before requesting anything
 		['BOND-=yahoo/ABC'], ['BOND--2030=yahoo/ABC'],
 		['ABC=yahoo/X?x=1'], ['ABC=yahoo/X/Y'], ['ABC=ecb/USD/EUR/GBP'], ['ABC=ecb/usd'],
 		['ABC=ecb/EUR'], ['ABC=ecb/JPY/JPY'], ['USD=ecb/EUR/USD'],
-		['--unknown'], ['--date'], ['--date', '2026-02-30', 'ABC=yahoo/ABC'],
+		['--unknown'], ['--version', 'USD=ecb/USD'], ['--date'], ['--date', '2026-02-30', 'ABC=yahoo/ABC'],
 		['--date', '2026-1-1', 'ABC=yahoo/ABC'],
 		['--date', '2026-10-16', '--date', '2026-10-15', 'ABC=yahoo/ABC'],
 		['ABC=yahoo/ABC', 'invalid'],

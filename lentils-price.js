@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
 import Big from './big.mjs';
+import pkg from './package.json' with { type: 'json' };
 import { is_main } from './lentils-node.js';
 import { load } from './lentils-load.js';
 import { commodityDeclarations, commodityPattern, parseDay } from './lentils.js';
 
 const usage = `Usage: lentils-price [--date YYYY-MM-DD] FILE
        lentils-price [--date YYYY-MM-DD] COMMODITY=SOURCE/SYMBOL ...
+       lentils-price --version
 
 Reads commodity properties from FILE and its includes:
   yahoo: "VWCE.DE"        Yahoo symbol
@@ -163,6 +165,10 @@ async function run(args, io = {}) {
 	const log = io.log ?? console.log;
 	const error = io.error ?? console.error;
 	const fetch = io.fetch ?? globalThis.fetch;
+	if (args.length === 1 && args[0] === '--version') {
+		log(`lentils-price ${pkg.version}`);
+		return 0;
+	}
 	if (args.length === 1 && ['help', '--help', '-h'].includes(args[0])) {
 		log(usage);
 		return 0;
